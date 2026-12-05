@@ -76,6 +76,9 @@ import me.lesh.chatter.settings.EmoteSize
 import me.lesh.chatter.settings.LineSpacing
 import me.lesh.chatter.settings.MobileData
 import me.lesh.chatter.settings.PostCardSettings
+import me.lesh.chatter.channels.ChannelRepository
+import me.lesh.chatter.settings.CheckedBackup
+import me.lesh.chatter.settings.RestoreState
 import me.lesh.chatter.settings.SettingsBackup
 import me.lesh.chatter.settings.SettingsRepository
 import me.lesh.chatter.settings.SpecialMessage
@@ -912,10 +915,15 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun markBackupSaved() = saveSetting { setLastBackupAt(System.currentTimeMillis()) }
 
     /** The backup in [text], checked but not applied; null if it is not a Chatter backup. */
-    fun readBackup(text: String): SettingsBackup? = c.backup.read(text)
+    suspend fun readBackup(text: String): CheckedBackup? = withContext(Dispatchers.Default) { c.backup.read(text) }
+
+    /** How far the last restore got; null before one and once its result was seen. */
+    val restoring: StateFlow<RestoreState?> = c.backup.restoring
 
     /** Restores a backup from [readBackup] after the user has seen what it changes. */
-    suspend fun applyBackup(backup: SettingsBackup) = c.backup.apply(backup)
+    fun restoreBackup(backup: SettingsBackup) = c.backup.restore(backup)
+
+    fun dismissRestoreResult() = c.backup.dismissResult()
 
     // ---- Highlight rules ---------------------------------------------------------------------
 
@@ -923,7 +931,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     suspend fun messagesToTryRulesOn(): List<ChatItem> = c.chat.newestMessages(RULE_TRY_MESSAGES)
 
     fun saveRule(rule: ChatRule) {
-        viewModelScope.launch { c.rules.save(rule) }
+        viewModelScope.launch { tellIfFull(c.rules.save(rule)) }
     }
 
     fun deleteRule(rule: ChatRule) {
@@ -983,7 +991,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** Shows [emote] as its name from now on: in [channel] only, or everywhere for null. */
     fun hideEmote(emote: Emote, channel: String?) {
-        viewModelScope.launch { c.hiddenEmotes.hide(emote, channel) }
+        viewModelScope.launch { tellIfFull(c.hiddenEmotes.hide(emote, channel)) }
     }
 
     fun showEmote(hidden: HiddenEmote) {
@@ -992,7 +1000,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** Leaves every badge of [badge]'s kind out, in every channel. */
     fun hideBadge(badge: Badge) {
-        viewModelScope.launch { c.hiddenBadges.hide(badge) }
+        viewModelScope.launch { tellIfFull(c.hiddenBadges.hide(badge)) }
     }
 
     /** Shows the kind of badge [kind] names again; see [Badge.kind]. */
@@ -1005,12 +1013,12 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** Sets a nickname for a chatter in every channel. Blank clears it. */
     fun setNickname(login: String, nickname: String) {
-        viewModelScope.launch { c.nicknames.set(login, nickname) }
+        viewModelScope.launch { tellIfFull(c.nicknames.set(login, nickname)) }
     }
 
     /** Keeps a private note on a chatter for every channel. Blank removes it. */
     fun setNote(login: String, note: String) {
-        viewModelScope.launch { c.notes.set(login, note) }
+        viewModelScope.launch { tellIfFull(c.notes.set(login, note)) }
     }
 
     /** Keeps [item] under Inbox → Saved and says so in the chat. */
@@ -1228,11 +1236,13 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     fun addChannel(name: String) {
         viewModelScope.launch {
-            val login = c.channels.add(name)
-            if (login == null) _messages.send(UiMessage(R.string.error_invalid_channel))
-            else {
-                requestedChannel.value = login
-                c.channels.refreshLive()
+            when (val added = c.channels.add(name)) {
+                ChannelRepository.Added.NotAChannel -> _messages.send(UiMessage(R.string.error_invalid_channel))
+                ChannelRepository.Added.NoRoom -> tellIfFull(room = false)
+                is ChannelRepository.Added.Channel -> {
+                    requestedChannel.value = added.login
+                    c.channels.refreshLive()
+                }
             }
         }
     }
@@ -1270,7 +1280,8 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun saveGroup(key: String?, name: String, channels: Collection<String>) {
         viewModelScope.launch {
             val saved = c.channels.saveGroup(key, name, channels)
-            if (key == null) requestedChannel.value = saved
+            tellIfFull(room = saved != null)
+            if (key == null && saved != null) requestedChannel.value = saved
         }
     }
 
@@ -1385,6 +1396,11 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         viewModelScope.launch { c.settings.write() }
     }
 
+    /** Says that a list takes no more when what was just added found no [room] in it. */
+    private suspend fun tellIfFull(room: Boolean) {
+        if (!room) _messages.send(UiMessage(R.string.list_full))
+    }
+
     fun loginUrl(): String = c.auth.authorizeUrl()
 
     /** Twitch's login page for another account; it has to ask who logs in. */
@@ -1480,13 +1496,13 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setMessageLimit(v: Int) = saveSetting { setMessageLimit(v) }
 
     /** Adds highlight words. Commas split, so a pasted list becomes separate words. */
-    fun addMentionKeyword(input: String) = saveSetting { updateMentionKeywords { withWords(it, input) ?: it } }
+    fun addMentionKeyword(input: String) = saveSetting { tellIfFull(updateMentionKeywords { withWords(it, input) ?: it }) }
 
     fun removeMentionKeyword(word: String) {
         saveSetting { updateMentionKeywords { list -> list.filterNot { it.equals(word, ignoreCase = true) } } }
     }
 
-    fun addMuteKeyword(input: String) = saveSetting { updateMuteKeywords { withWords(it, input) ?: it } }
+    fun addMuteKeyword(input: String) = saveSetting { tellIfFull(updateMuteKeywords { withWords(it, input) ?: it }) }
 
     fun removeMuteKeyword(word: String) {
         saveSetting { updateMuteKeywords { list -> list.filterNot { it.equals(word, ignoreCase = true) } } }
@@ -1608,8 +1624,15 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** Turns whatever was pasted into bare hosts. */
     fun addImageHost(input: String) {
         val added = input.split(',').map { ImageLinks.cleanHost(it) }.filter { it.isNotEmpty() }.distinct()
-        if (added.isEmpty()) return
-        saveSetting { updateImageHosts { current -> current + added.filter { it !in current } } }
+        val (usable, unusable) = added.partition(ImageLinks::isPlainHost)
+        if (unusable.isNotEmpty()) refuseImageHost()
+        if (usable.isEmpty()) return
+        saveSetting { tellIfFull(updateImageHosts { current -> current + usable.filter { it !in current } }) }
+    }
+
+    /** A name without a dot would stand for every site under it, and a backup drops it for that. */
+    private fun refuseImageHost() {
+        viewModelScope.launch { _messages.send(UiMessage(R.string.settings_image_hosts_invalid)) }
     }
 
     fun removeImageHost(host: String) = saveSetting { updateImageHosts { it - host } }
@@ -1618,6 +1641,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun editImageHost(old: String, input: String) {
         val host = ImageLinks.cleanHost(input)
         if (host.isEmpty() || host == old) return
+        if (!ImageLinks.isPlainHost(host)) return refuseImageHost()
         viewModelScope.launch {
             c.settings.updateImageHosts { current ->
                 val at = current.indexOf(old)

@@ -61,10 +61,32 @@ class SettingsRepository(
     suspend fun setMessageLimit(v: Int) = edit { it[LIMIT] = v }
     // List settings are changed from the stored value inside one edit, so quick successive changes
     // cannot undo each other. Stored comma-separated, as they always were.
-    suspend fun updateMentionKeywords(change: (List<String>) -> List<String>) =
-        edit { it[KEYWORDS] = change(words(it[KEYWORDS])).joinToString(",") }
-    suspend fun updateMuteKeywords(change: (List<String>) -> List<String>) =
-        edit { it[MUTE_KEYWORDS] = change(words(it[MUTE_KEYWORDS])).joinToString(",") }
+    suspend fun updateMentionKeywords(change: (List<String>) -> List<String>): Boolean =
+        updateList(StoredSettings.KEYWORDS, StoredSettings::words, MAX_KEYWORDS, change)
+    suspend fun updateMuteKeywords(change: (List<String>) -> List<String>): Boolean =
+        updateList(StoredSettings.MUTE_KEYWORDS, StoredSettings::words, MAX_KEYWORDS, change)
+
+    /**
+     * Writes the list [change] makes of the stored one, and returns whether all of it found room. A
+     * list above [max] from before there was a limit keeps its length.
+     */
+    private suspend fun updateList(
+        key: Preferences.Key<String>,
+        read: (String?) -> List<String>,
+        max: Int,
+        change: (List<String>) -> List<String>,
+    ): Boolean {
+        var room = true
+        store.edit { p ->
+            val current = read(p[key])
+            val wanted = change(current)
+            val kept = wanted.take(maxOf(max, current.size))
+            room = kept.size == wanted.size
+            p[key] = kept.joinToString(",")
+        }
+        return room
+    }
+
     suspend fun setAnimatedEmotes(v: Boolean) = edit { it[ANIMATED] = v }
     suspend fun setSlowIdleEmotes(v: Boolean) = edit { it[SLOW_IDLE_EMOTES] = v }
     suspend fun setThemeMode(v: ThemeMode) = edit { it[THEME_MODE] = v.name }
@@ -111,8 +133,8 @@ class SettingsRepository(
 
     suspend fun setUploader(v: String) = edit { it[UPLOADER] = v }
     suspend fun setRemovePictureInfo(v: Boolean) = edit { it[REMOVE_PICTURE_INFO] = v }
-    suspend fun updateImageHosts(change: (List<String>) -> List<String>) =
-        edit { it[IMAGE_HOSTS] = change(hosts(it[IMAGE_HOSTS])).joinToString(",") }
+    suspend fun updateImageHosts(change: (List<String>) -> List<String>): Boolean =
+        updateList(StoredSettings.IMAGE_HOSTS, StoredSettings::hosts, MAX_IMAGE_HOSTS, change)
     suspend fun setPostSite(site: PostSite, on: Boolean) = edit { p ->
         val sites = postSites(p[POST_SITES])
         p[POST_SITES] = (if (on) sites + site else sites - site).joinToString(",") { it.name }
@@ -278,23 +300,27 @@ class SettingsRepository(
         p[RECENT_EMOTES] = (listOf(name) + list).take(MAX_RECENT).joinToString(" ")
     }
 
-    private companion object {
-        val RECENT_EMOTES = stringPreferencesKey("recent_emotes")
+    companion object {
+        /** In each of the two lists, of highlighted and of hidden words. */
+        const val MAX_KEYWORDS = 1000
+        const val MAX_IMAGE_HOSTS = 200
+
+        private val RECENT_EMOTES = stringPreferencesKey("recent_emotes")
         /** Default hosts this install has been given, so each is added only once. */
-        val IMAGE_HOSTS_GIVEN = stringPreferencesKey("image_hosts_given")
-        val SEEN_VERSION = stringPreferencesKey("seen_changelog_version")
-        val NOTIFICATION_INTRO_SEEN = booleanPreferencesKey("notification_intro_seen")
-        val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
-        val RECAP_OPENED_YEAR = intPreferencesKey("recap_opened_year")
-        val RECAP_HIDDEN_YEAR = intPreferencesKey("recap_hidden_year")
-        val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
-        val OPENED_NEW_CATEGORIES = stringSetPreferencesKey("opened_new_categories")
-        val KEYBOARD_UPRIGHT = intPreferencesKey("keyboard_height_upright")
-        val KEYBOARD_SIDEWAYS = intPreferencesKey("keyboard_height_sideways")
-        val AVAILABLE_UPDATE = stringPreferencesKey("available_update")
-        val OWN_APP_ICON = stringPreferencesKey("own_app_icon")
-        val LAST_AUTO_APP_ICON = stringPreferencesKey("last_auto_app_icon")
-        val UPDATE_CHECKED_AT = longPreferencesKey("update_checked_at")
-        const val MAX_RECENT = 40
+        private val IMAGE_HOSTS_GIVEN = stringPreferencesKey("image_hosts_given")
+        private val SEEN_VERSION = stringPreferencesKey("seen_changelog_version")
+        private val NOTIFICATION_INTRO_SEEN = booleanPreferencesKey("notification_intro_seen")
+        private val ONBOARDING_SEEN = booleanPreferencesKey("onboarding_seen")
+        private val RECAP_OPENED_YEAR = intPreferencesKey("recap_opened_year")
+        private val RECAP_HIDDEN_YEAR = intPreferencesKey("recap_hidden_year")
+        private val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
+        private val OPENED_NEW_CATEGORIES = stringSetPreferencesKey("opened_new_categories")
+        private val KEYBOARD_UPRIGHT = intPreferencesKey("keyboard_height_upright")
+        private val KEYBOARD_SIDEWAYS = intPreferencesKey("keyboard_height_sideways")
+        private val AVAILABLE_UPDATE = stringPreferencesKey("available_update")
+        private val OWN_APP_ICON = stringPreferencesKey("own_app_icon")
+        private val LAST_AUTO_APP_ICON = stringPreferencesKey("last_auto_app_icon")
+        private val UPDATE_CHECKED_AT = longPreferencesKey("update_checked_at")
+        private const val MAX_RECENT = 40
     }
 }
