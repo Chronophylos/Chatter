@@ -1,0 +1,2 @@
+patch: Check that older 7TV logins match your Twitch account before you change emotes
+patch: Catch up on 7TV changes after a busy chat or a missed subscription confirmation

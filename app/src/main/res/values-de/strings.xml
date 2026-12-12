@@ -566,7 +566,7 @@
     <string name="storage_bot_commands">Bot-Befehle</string>
     <string name="storage_bot_commands_hint">Für Vorschläge beim Schreiben</string>
     <string name="storage_seventv_names">7TV-Badges und -Paints</string>
-    <string name="storage_seventv_names_hint">Von Chattern der letzten 30 Tage</string>
+    <string name="storage_seventv_names_hint">Von Chattern der letzten 7 Tage</string>
     <string name="storage_saved">Deine Daten</string>
     <string name="storage_saved_hint">Einstellungen, Kanäle, Postfach und Statistik</string>
     <string name="storage_logs">Log und Abstürze</string>
@@ -1013,7 +1013,7 @@
     <string name="settings_seventv_paints">7TV-Paints</string>
     <string name="settings_seventv_paints_hint">Namen in ihren 7TV-Farben und -Mustern. Manche sind schwer zu lesen.</string>
     <string name="settings_seventv_own_style">Mein 7TV-Badge und meine Namensfarbe</string>
-    <string name="settings_seventv_own_style_hint">Andere sehen sie, wenn du schreibst. 7TV erfährt dabei, in welchen Kanälen du schreibst.</string>
+    <string name="settings_seventv_own_style_hint">Andere sehen sie im Chat. Dafür erfährt 7TV deine Twitch-ID und wo du schreibst. Gilt nur für dieses Konto.</string>
     <string name="settings_ffz_channel_badges">Kanal-Badges für Mods und VIPs</string>
     <string name="settings_ffz_channel_badges_hint">Vom Kanal bei FrankerFaceZ ausgesucht</string>
     <string name="settings_ffz_effects">Emote-Effekte</string>
@@ -1577,6 +1577,14 @@
     <string name="notification_intro_later">Nicht jetzt</string>
     <string name="notification_intro_settings_hint">Das lässt sich jederzeit unter Einstellungen → Benachrichtigungen ändern</string>
     <string name="onboarding_skip">Überspringen</string>
+    <string name="seventv_style_intro_title">Dein 7TV-Badge und deine Namensfarbe</string>
+    <string name="seventv_style_intro_text">Sollen andere sie im Chat sehen?</string>
+    <string name="seventv_style_intro_twitch_id">Beim Senden von Nachrichten sieht 7TV deine Twitch-ID</string>
+    <string name="seventv_style_intro_channel">Mit Badge oder Namensfarbe sieht 7TV auch, in welchem Kanal du schreibst</string>
+    <string name="seventv_style_intro_messages">Deine Nachrichten gehen nicht an 7TV</string>
+    <string name="seventv_style_intro_others">Badges und Emotes anderer siehst du so oder so</string>
+    <string name="seventv_style_intro_allow">Aktivieren</string>
+    <string name="seventv_style_intro_settings_hint">Du kannst das jederzeit ändern unter\nEinstellungen → Emotes &amp; Badges → 7TV</string>
     <string name="onboarding_next">Weiter</string>
     <string name="onboarding_start">Los geht\'s</string>
     <string name="onboarding_step">Schritt %1$d von %2$d</string>

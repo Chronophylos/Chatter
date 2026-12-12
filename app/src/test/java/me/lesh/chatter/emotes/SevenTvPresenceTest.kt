@@ -12,9 +12,11 @@ import java.io.IOException
 class SevenTvPresenceTest {
     private val api = FakeApi()
     private var allowed = true
+    /** Accounts that have not agreed; the others follow [allowed]. */
+    private val refusing = mutableSetOf<String>()
     private var clock = 1_789_992_000_000L
 
-    private fun TestScope.presence() = SevenTvPresence(api, this, allowed = { allowed }) { clock }
+    private fun TestScope.presence() = SevenTvPresence(api, this, allowed = { it !in refusing && allowed }) { clock }
 
     private class FakeApi : SevenTvPresenceApi {
         /** 7TV ids by Twitch id, of those who wear something. */
@@ -142,6 +144,30 @@ class SevenTvPresenceTest {
         presence.wrote("42", "b")
         runCurrent()
         assertEquals("switching back asks nothing again", listOf("42", "7"), api.lookups)
+    }
+
+    @Test
+    fun anAccountThatHasNotAgreedIsNotEvenLookedUp() = runTest {
+        val presence = presence()
+        api.wearers["7"] = "SEVENTV7"
+        refusing += "7"
+        presence.wrote("7", "a")
+        presence.wrote("42", "a")
+        runCurrent()
+        assertEquals(listOf("42"), api.lookups)
+        assertEquals(listOf("SEVENTV42" to "a"), api.told)
+    }
+
+    @Test
+    fun anAccountThatStopsAgreeingWhile7tvAnswersIsNotTold() = runTest {
+        val presence = presence()
+        val gate = CompletableDeferred<Unit>().also { api.gate = it }
+        presence.wrote("42", "a")
+        runCurrent()
+        refusing += "42"
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(emptyList<Pair<String, String>>(), api.told)
     }
 
     @Test

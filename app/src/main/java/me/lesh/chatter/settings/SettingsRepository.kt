@@ -79,7 +79,6 @@ class SettingsRepository(
     suspend fun setShowUnlisted7tv(v: Boolean) = edit { it[UNLISTED_7TV] = v }
     suspend fun setSevenTvEvents(v: Boolean) = edit { it[SEVENTV_EVENTS] = v }
     suspend fun setSevenTvPaints(v: Boolean) = edit { it[SEVENTV_PAINTS] = v }
-    suspend fun setOwnSevenTvStyleForOthers(v: Boolean) = edit { it[OWN_SEVENTV_STYLE_FOR_OTHERS] = v }
     suspend fun setFfzChannelBadges(v: Boolean) = edit { it[FFZ_CHANNEL_BADGES] = v }
     suspend fun setFfzEffects(v: Boolean) = edit { it[FFZ_EFFECTS] = v }
     suspend fun setUnreadInTitleBar(v: Boolean) = edit { it[UNREAD_TITLE_BAR] = v }
@@ -148,6 +147,28 @@ class SettingsRepository(
     suspend fun setGlobalEmotes(provider: EmoteProvider, on: Boolean) = edit { p ->
         val off = emoteProviderNames(p[GLOBAL_EMOTES_OFF].orEmpty())
         p[GLOBAL_EMOTES_OFF] = (if (on) off - provider else off + provider).joinToString(",") { it.name }
+    }
+
+    /** Null until read, so the question does not flash up for an account that answered it. */
+    val ownSevenTvStyle: StateFlow<OwnSevenTvStyle?> = store.data.map(StoredSettings::ownSevenTvStyle)
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /**
+     * Whether [userId] agreed and 7TV badges are on, both read from one stored state, so a change
+     * in between cannot pair an old answer with a new switch.
+     */
+    suspend fun ownSevenTvStyleAllowed(userId: String): Boolean = store.data.first().let { p ->
+        StoredSettings.ownSevenTvStyle(p).allows(userId) && BadgeProvider.SevenTv in StoredSettings.badgeProviders(p)
+    }
+
+    /** Saves the answer of [userId], unless [stillFor] says by the time of writing that it no longer stands. */
+    suspend fun chooseOwnSevenTvStyle(userId: String, allow: Boolean, stillFor: () -> Boolean = { true }) = edit { p ->
+        if (stillFor()) writeOwnSevenTvStyle(p, ownSevenTvStyle(p).chosen(userId, allow))
+    }
+
+    suspend fun forgetOwnSevenTvStyle(userIds: Set<String>) = edit { p ->
+        writeOwnSevenTvStyle(p, ownSevenTvStyle(p).without(userIds))
     }
 
     /** The version whose changelog the user has read. Null until one was read. */

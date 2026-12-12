@@ -6,11 +6,13 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.chat.ChatRepository
 import me.lesh.chatter.chat.Segment
+import me.lesh.chatter.net.SevenTvSetState
 import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Keeps the 7TV emotes, badges and paints of every joined channel current via the EventAPI and
@@ -44,22 +47,35 @@ class SevenTvLiveUpdates(
         val badgesOn = settings.map { BadgeProvider.SevenTv in it.badgeProviders }.distinctUntilChanged()
         val emotesOn = settings.map { EmoteProvider.SevenTv in it.emoteProvidersOn }.distinctUntilChanged()
         scope.launch {
-            combine(emotes.version, emotesOn, badgesOn) { _, _, badges -> subscriptions(badges) }
-                .collect { client.setSubscriptions(it) }
+            var remembering: Boolean? = null
+            combine(emotes.version, emotesOn, badgesOn) { _, _, on -> on to subscriptions(on) }
+                .collect { (on, subscriptions) ->
+                    // First: 7TV says who wears what once, so nothing of it may come while it is not wanted yet.
+                    if (on != remembering) withContext(Dispatchers.IO) { badges.rememberSevenTv(on) }
+                    remembering = on
+                    client.setSubscriptions(subscriptions)
+                }
         }
         scope.launch(Dispatchers.IO) {
-            badgesOn.collect { on -> if (!on) badges.forgetCosmetics() }
+            settings.map { it.sevenTvPaints }.distinctUntilChanged().collect { on ->
+                badges.rememberPaints(on)
+                if (on) client.startOver()
+            }
         }
         scope.launch {
             // A start in the background, e.g. after a phone restart, connects only once the app is opened.
             var connected = false
             chat.windows.anyVisible.collectLatest { active ->
                 if (active) {
+                    // On a quick return the socket stayed open and may already have caught up.
+                    val before = if (connected) null else client.catchUps.value
                     connected = true
                     client.start()
-                    // Catches up on changes missed while away, and on channels whose first load
-                    // failed and so were never subscribed.
-                    reloadAll()
+                    coroutineScope {
+                        // Also for channels whose first load failed and so were never subscribed.
+                        launch { reloadAll() }
+                        client.catchUps.collectLatest { if (it != before) catchUp() }
+                    }
                 } else if (connected) {
                     // Not in this block, which a quick return to the app cancels.
                     scope.launch(Dispatchers.IO) { badges.keepCosmetics() }
@@ -72,12 +88,7 @@ class SevenTvLiveUpdates(
             }
         }
         scope.launch {
-            client.events.collect { handle(it) }
-        }
-        // A connection lost while the app was open missed the changes in between, however
-        // recently the sets were loaded.
-        scope.launch {
-            client.reconnected.collect { chat.rooms.knownIds().forEach(::refreshSevenTv) }
+            client.collectEvents(::handle)
         }
     }
 
@@ -95,6 +106,16 @@ class SevenTvLiveUpdates(
             )
         }
 
+    /** Loads the 7TV sets that changed unseen. Until 7TV says which, it is asked again. */
+    private suspend fun catchUp() {
+        var wait = CATCH_UP_RETRY_FIRST_MS
+        while (true) {
+            emotes.outdatedSevenTv()?.let { return it.forEach { (channelId, state) -> refreshSevenTv(channelId, state) } }
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(CATCH_UP_RETRY_MAX_MS)
+        }
+    }
+
     private suspend fun reloadAll() {
         // Global emotes load once at login; this is the only retry if that failed. Returns at once
         // if they are loaded.
@@ -103,12 +124,12 @@ class SevenTvLiveUpdates(
     }
 
     /**
-     * Not awaited, so events arriving meanwhile do not fill the buffer and get dropped. A newer
+     * Not awaited, so events arriving meanwhile do not have to wait. A newer
      * refresh of the same channel cancels the older one, so a set switched away from cannot land last.
      */
-    private fun refreshSevenTv(channelId: String) = synchronized(sevenTvRefreshes) {
+    private fun refreshSevenTv(channelId: String, state: SevenTvSetState? = null) = synchronized(sevenTvRefreshes) {
         sevenTvRefreshes.remove(channelId)?.cancel()
-        val job = scope.launch { emotes.refreshSevenTv(channelId) }
+        val job = scope.launch { emotes.refreshSevenTv(channelId, state) }
         sevenTvRefreshes[channelId] = job
         job.invokeOnCompletion { synchronized(sevenTvRefreshes) { sevenTvRefreshes.remove(channelId, job) } }
     }
@@ -160,6 +181,8 @@ class SevenTvLiveUpdates(
     }
 
     private companion object {
+        const val CATCH_UP_RETRY_FIRST_MS = 30_000L
+        const val CATCH_UP_RETRY_MAX_MS = 5 * 60_000L
         const val TAG = "SevenTvLive"
         const val BACKGROUND_GRACE_MS = 30 * 60_000L
     }

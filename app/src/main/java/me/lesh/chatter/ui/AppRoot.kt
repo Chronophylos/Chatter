@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,10 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.lesh.chatter.auth.AuthState
+import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.ui.changelog.UpdateNotesSheet
 import me.lesh.chatter.ui.channels.ChannelScreen
 import me.lesh.chatter.ui.inbox.InboxScreen
 import me.lesh.chatter.ui.onboarding.OnboardingScreen
+import me.lesh.chatter.ui.onboarding.SevenTvStyleIntroScreen
 import me.lesh.chatter.ui.recap.RecapScreen
 import me.lesh.chatter.ui.settings.CrashOfferSheet
 
@@ -123,6 +126,15 @@ fun AppRoot(vm: MainViewModel) {
             val context = LocalContext.current
             if (auth is AuthState.LoggedIn && introSeen == false && !notificationsAllowed(context)) {
                 NotificationIntroScreen(onDone = vm::markNotificationIntroSeen)
+                return
+            }
+            // Once per account, the first one right after the onboarding. Not while 7TV badges are off,
+            // where the answer would change nothing; it comes once they are turned on.
+            val ownStyle by vm.ownSevenTvStyle.collectAsStateWithLifecycle()
+            val sevenTvBadges = BadgeProvider.SevenTv in vm.settings.collectAsStateWithLifecycle().value.badgeProviders
+            ownStyle?.takeIf { !it.asked && sevenTvBadges }?.let { shown ->
+                // Keyed by the account, so a screen left over from another one is not reused.
+                key(shown.userId) { SevenTvStyleIntroScreen(onChoose = { vm.chooseOwnSevenTvStyle(shown.userId, it) }) }
                 return
             }
             // A picture shared in shows over the chat and the inbox, below the settings it opens.

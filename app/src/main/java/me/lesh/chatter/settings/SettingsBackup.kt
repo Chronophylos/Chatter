@@ -70,15 +70,15 @@ data class SettingsBackup(
         }
 
         /**
-         * The backup in [text] as the current [VERSION] reads it, on a phone with the settings
-         * [onPhone]. What the app does not know is skipped; see [readableAs]. Throws if this is no
-         * Chatter backup.
+         * The backup in [text] as the current [VERSION] reads it. What the app does not know is
+         * skipped; see [readableAs], and so is the own 7TV style a version 3 or 4 backup names: it
+         * is asked per account and never restored. Throws if this is no Chatter backup.
          */
-        fun decode(text: String, onPhone: Settings = Settings()): SettingsBackup {
+        fun decode(text: String): SettingsBackup {
             var file = json.parseToJsonElement(text).jsonObject
             require(file["app"].let { it == null || it == JsonPrimitive(APP) }) { "from another app" }
             val version = (file["version"] as? JsonPrimitive)?.intOrNull ?: VERSION
-            (file["settings"] as? JsonObject)?.let { file = JsonObject(file + ("settings" to upgraded(it, version, onPhone))) }
+            (file["settings"] as? JsonObject)?.let { file = JsonObject(file + ("settings" to upgraded(it, version))) }
             val backup = json.decodeFromJsonElement<SettingsBackup>(file.readableAs(serializer().descriptor)!!)
             return backup.copy(
                 settings = backup.settings?.let {
@@ -88,10 +88,8 @@ data class SettingsBackup(
         }
 
         /** The [settings] of a backup from [version] under the names and in the form they have now. */
-        private fun upgraded(settings: JsonObject, version: Int, onPhone: Settings): JsonObject {
+        private fun upgraded(settings: JsonObject, version: Int): JsonObject {
             val upgraded = settings.toMutableMap()
-            // Not chosen yet in such a backup, and its default would tell 7TV again what the user turned off.
-            if (version < 3) upgraded["ownSevenTvStyleForOthers"] = JsonPrimitive(onPhone.ownSevenTvStyleForOthers)
             for ((name, known) in if (version < 2) KNOWN_IN_VERSION_1 else KNOWN_IN_VERSION_3) {
                 val on = settings[name] as? JsonArray ?: continue
                 if ("${name}Off" !in settings) upgraded["${name}Off"] = names(known.filter { JsonPrimitive(it) !in on })
@@ -208,7 +206,7 @@ class BackupManager(
      * written; [apply] does that once the user has seen the changes.
      */
     fun read(text: String): SettingsBackup? {
-        val backup = runCatching { SettingsBackup.decode(text, onPhone = settings.settings.value) }.getOrNull() ?: return null
+        val backup = runCatching { SettingsBackup.decode(text) }.getOrNull() ?: return null
         return BackupCheck.clean(backup)
     }
 

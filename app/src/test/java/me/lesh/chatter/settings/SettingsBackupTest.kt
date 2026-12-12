@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,7 +22,7 @@ import org.junit.Test
 class SettingsBackupTest {
     private val json = SettingsBackup.json
 
-    private fun settings(text: String, onPhone: Settings = Settings()): Settings = SettingsBackup.decode(text, onPhone).settings!!
+    private fun settings(text: String): Settings = SettingsBackup.decode(text).settings!!
 
     @Test
     fun aBackupTooLargeToReadIndentedIsWrittenCompact() {
@@ -89,14 +90,10 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun anOlderBackupLeavesThePhonesChoiceAboutTheOwn7tvStyle() {
-        val off = Settings(ownSevenTvStyleForOthers = false)
-        val older = """{"app":"Chatter","version":2,"settings":{"fontSize":18}}"""
-        assertEquals(false, settings(older, onPhone = off).ownSevenTvStyleForOthers)
-        assertEquals(true, settings(older, onPhone = Settings()).ownSevenTvStyleForOthers)
-
-        val newer = SettingsBackup.encode(SettingsBackup(settings = off))
-        assertEquals("a newer one says it itself", false, settings(newer, onPhone = Settings()).ownSevenTvStyleForOthers)
+    fun aBackupNeitherAgreesToNorCarriesTheOwn7tvStyle() {
+        val written = """{"app":"Chatter","version":4,"settings":{"fontSize":18,"ownSevenTvStyleForOthers":true}}"""
+        assertEquals("the rest is restored", 18f, settings(written).fontSize)
+        assertFalse(SettingsBackup.encode(SettingsBackup(settings = Settings())).contains("SevenTvStyle"))
     }
 
     @Test

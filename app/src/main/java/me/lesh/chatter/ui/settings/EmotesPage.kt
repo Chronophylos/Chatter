@@ -158,6 +158,7 @@ internal fun ProviderPage(provider: Provider, settings: Settings, vm: MainViewMo
 private fun SevenTvExtras(settings: Settings, vm: MainViewModel) {
     val emotes = EmoteProvider.SevenTv in settings.emoteProvidersOn
     val badges = BadgeProvider.SevenTv in settings.badgeProviders
+    val ownStyle by vm.ownSevenTvStyle.collectAsStateWithLifecycle()
     if (!emotes && !badges) return
     SettingsGroup(R.string.settings_group_seventv_more) {
         if (emotes) {
@@ -166,8 +167,11 @@ private fun SevenTvExtras(settings: Settings, vm: MainViewModel) {
         }
         if (badges) {
             item(R.string.settings_seventv_paints) { SwitchItem(R.string.settings_seventv_paints, settings.sevenTvPaints, vm::setSevenTvPaints, R.string.settings_seventv_paints_hint) }
-            item(R.string.settings_seventv_own_style) {
-                SwitchItem(R.string.settings_seventv_own_style, settings.ownSevenTvStyleForOthers, vm::setOwnSevenTvStyleForOthers, R.string.settings_seventv_own_style_hint)
+            // A guest writes nothing, so has nothing to show.
+            ownStyle?.let { answer ->
+                item(R.string.settings_seventv_own_style) {
+                    SwitchItem(R.string.settings_seventv_own_style, answer.allowed, { vm.chooseOwnSevenTvStyle(answer.userId, it) }, R.string.settings_seventv_own_style_hint)
+                }
             }
         }
     }

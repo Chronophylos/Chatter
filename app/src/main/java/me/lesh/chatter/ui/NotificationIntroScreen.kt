@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -168,9 +169,14 @@ private fun IntroExplanation() {
 @Composable
 internal fun IntroPoint(icon: ImageVector, text: Int) {
     Row(verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 2.dp))
         Spacer(Modifier.width(16.dp))
-        Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
+        // As high as the icon with its padding, so a single line sits level with the icon. A longer
+        // text starts at the top, beside it.
+        Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.CenterStart) {
+            // Balanced lines, so a point that wraps leaves no word alone on its last line.
+            Text(stringResource(text), style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading))
+        }
     }
 }
 

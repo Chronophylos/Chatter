@@ -13,13 +13,14 @@ import me.lesh.chatter.util.runCatchingCancellable
  * has the channel open, which is the only way other chatters get to see them. Chatterino and the 7TV
  * extension do the same.
  *
- * Someone who wears neither is only looked up, and 7TV's answer counts for an hour.
+ * Someone who wears neither is only looked up, and 7TV's answer counts for an hour. Nothing goes to
+ * 7TV, not even the lookup, for an account that has not agreed; see [me.lesh.chatter.settings.OwnSevenTvStyle].
  */
 class SevenTvPresence(
     private val api: SevenTvPresenceApi,
     private val scope: CoroutineScope,
-    /** The user's choice as stored on the phone. */
-    private val allowed: suspend () -> Boolean,
+    /** Whether the account [twitchUserId] may be shown to others right now, as stored on the phone. */
+    private val allowed: suspend (twitchUserId: String) -> Boolean,
     /** Injected for tests. */
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -43,10 +44,10 @@ class SevenTvPresence(
 
     private suspend fun tell(place: Place) {
         lastTold.values.removeIf { now() - it >= TELL_EVERY_MS }
-        if (place in lastTold || !allowed()) return
+        if (place in lastTold || !allowed(place.twitchUserId)) return
         val sevenTvId = wearerId(place.twitchUserId) ?: return
-        // Asking took a moment, in which it may have been switched off.
-        if (!allowed()) return
+        // Asking took a moment, in which it may have been switched off or the account switched.
+        if (!allowed(place.twitchUserId)) return
         lastTold[place] = now()
         api.tellPresence(sevenTvId, place.channelId)
         AppLog.d(TAG, "Told 7TV about writing in a channel")

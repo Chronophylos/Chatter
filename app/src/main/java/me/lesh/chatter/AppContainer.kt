@@ -190,7 +190,7 @@ class AppContainer(
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         // Emote and badge lists are a few hundred kilobytes and requested on every start and join.
-        // All providers send an ETag, so a repeat request is a 304.
+        // Most providers let an unchanged list come from here; 7TV sends its own in full every time.
         .cache(Cache(context.cacheDir.resolve("http"), HTTP_CACHE_BYTES))
         .build()
 
@@ -265,6 +265,7 @@ class AppContainer(
         helix, thirdParty, trouble,
         providersOn = { settings.settings.value.emoteProvidersOn },
         files = emoteListFiles,
+        sevenTvSetApi = sevenTvApi,
         onFfzRoom = { channelId, room -> badges.ffzRoom(channelId, room) },
     )
     val emoji = EmojiRepository(context)
@@ -292,6 +293,7 @@ class AppContainer(
     val whisperInbox = WhisperInboxRepository(inboxStore, activeUserId, auth.knownUserIds, scope)
     val sevenTvEditing = SevenTvEditing(
         authStore, sevenTvApi, activeUserId,
+        isActive = { it == auth.account?.userId && it !in auth.removed.value },
         channelId = { chat.rooms.id(it) },
         loadedNames = emotes::sevenTvNames,
         scope = scope,
@@ -314,8 +316,9 @@ class AppContainer(
         whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
     }
     private val chatters = ChatterRegistry()
-    private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = {
-        settings.stored().let { it.ownSevenTvStyleForOthers && BadgeProvider.SevenTv in it.badgeProviders }
+    private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = { userId ->
+        // Checked after reading: an account switch while reading leaves the previous account's answer behind.
+        settings.ownSevenTvStyleAllowed(userId) && auth.account?.userId == userId
     })
     private val eventSub = EventSubClient(socketHttp, { owner -> helix.onlyWhile { auth.account?.userId == owner } }, scope)
     private val chatNotices = AppChatNotices(context)
@@ -342,7 +345,9 @@ class AppContainer(
             .build()
     }
 
-    val storage = StorageUsage(context, { diskCache }, http.cache, emoteListFiles, botCommands, badges)
+    val storage = StorageUsage(context, { diskCache }, http.cache, emoteListFiles, botCommands, badges) {
+        sevenTvEvents.startOver(badges::forgetCosmetics)
+    }
 
     private fun emoteOptions() = settings.settings.value.let {
         EmoteOptions(
@@ -414,6 +419,7 @@ class AppContainer(
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
             sevenTvEditing.forget(userIds)
+            settings.forgetOwnSevenTvStyle(userIds)
         }
 
         override suspend fun adoptOwnerless(userIds: List<String>) {
