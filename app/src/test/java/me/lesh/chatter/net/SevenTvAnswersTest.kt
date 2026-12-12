@@ -111,7 +111,18 @@ class SevenTvAnswersTest {
         assertTrue(me.isOf("222"))
         assertFalse("a Kick id is not a Twitch id", me.isOf("111"))
         assertNull(SevenTvAnswers.me(SevenTvAnswers.gql("""{"data":{"users":{"me":null}}}""")))
-        assertNull(SevenTvAnswers.me(SevenTvAnswers.gql("""{"data":null}""")))
+        assertNull(SevenTvAnswers.me(SevenTvAnswers.gql("""{"errors":[{"extensions":{"status":401}}]}""")))
+    }
+
+    @Test
+    fun anIncompleteLoginAnswerDoesNotMeanLoggedOut() {
+        assertThrows(HttpException::class.java) { SevenTvAnswers.me(SevenTvAnswers.gql("""{"data":null}""")) }
+        assertThrows(HttpException::class.java) {
+            SevenTvAnswers.me(SevenTvAnswers.gql("""{"data":{"users":{"me":null}},"errors":[{"extensions":{"status":503}}]}"""))
+        }
+        assertThrows(kotlinx.serialization.SerializationException::class.java) {
+            SevenTvAnswers.me(SevenTvAnswers.gql("""{"data":{"users":{"me":{"id":"ME"}}}}"""))
+        }
     }
 
     @Test

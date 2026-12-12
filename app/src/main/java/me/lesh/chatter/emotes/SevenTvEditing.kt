@@ -13,9 +13,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -56,10 +59,15 @@ data class ChannelEmoteSets(val sevenTvUserId: String, val sets: List<ChannelEmo
 
 /**
  * A 7TV login, stored per Twitch account. [token] is encrypted with [TokenCipher].
- * [sevenTvUserId] is the 7TV account it logs in, which need not be the one linked to the Twitch account.
+ * Older logins lack [verified] and must prove their Twitch account before the first edit.
  */
 @Serializable
-data class StoredSevenTvLogin(val twitchUserId: String, val sevenTvUserId: String, val token: String)
+data class StoredSevenTvLogin(
+    val twitchUserId: String,
+    val sevenTvUserId: String,
+    val token: String,
+    val verified: Boolean = false,
+)
 
 /**
  * Whether the Twitch user [twitchUserId] may add emotes to [channel], the 7TV account of the Twitch
@@ -128,11 +136,14 @@ class SevenTvEditing(
     /** The names an emote has in a channel's active set, from the emotes loaded for it; empty if it is not there. */
     private val loadedNames: (channelId: String, emoteId: String) -> List<String>,
     private val scope: CoroutineScope,
+    private val encrypt: (String) -> String = TokenCipher::encrypt,
+    private val decrypt: (String) -> Decrypted = TokenCipher::open,
 ) : SevenTvEditor {
+    private val verification = Mutex()
     private val logins: StateFlow<List<StoredSevenTvLogin>> = store.data
         .map { it[LOGINS_KEY] }
         .distinctUntilChanged()
-        .map(::decode)
+        .map { decode(it).orEmpty() }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Whether the active account is logged in to 7TV. */
@@ -313,26 +324,26 @@ class SevenTvEditing(
         change: suspend (token: String, roomId: String, owner: SevenTvChannel, setId: String, active: Boolean) -> SevenTvEditResult,
     ): EmoteEditOutcome {
         val twitchUserId = activeUserId.value?.takeIf { account == null || it == account } ?: return EmoteEditOutcome.Failed
-        val login = logins.value.firstOrNull { it.twitchUserId == twitchUserId } ?: run {
-            AppLog.i(TAG, "No 7TV login for the active account (${logins.value.size} stored)")
-            return EmoteEditOutcome.NeedsLogin
-        }
         val roomId = sourceRoomId ?: channelId(channel) ?: return EmoteEditOutcome.Failed
         return try {
-            val token = when (val opened = withContext(Dispatchers.IO) { TokenCipher.open(login.token) }) {
+            val login = storedLogin(twitchUserId) ?: return EmoteEditOutcome.NeedsLogin
+            val token = when (val opened = withContext(Dispatchers.IO) { decrypt(login.token) }) {
                 is Decrypted.Plain -> opened.text
                 // The keystore usually answers again within seconds; the login is still good.
                 Decrypted.Unavailable -> return EmoteEditOutcome.Failed
                 Decrypted.Lost -> {
-                    forget(twitchUserId)
+                    forget(login)
                     return EmoteEditOutcome.NeedsLogin
                 }
             }
+            if (!login.verified && !verify(login, token)) return EmoteEditOutcome.NeedsLogin
             // Asked again rather than taken from the cache: the streamer may have switched sets since.
             val owner = refreshChannel(roomId) ?: return EmoteEditOutcome.Failed
             val active = owner.style?.activeEmoteSetId?.takeIf { it.isNotEmpty() }
             val set = setId ?: active ?: return EmoteEditOutcome.Failed
             if (mustBeActive && set != active) return EmoteEditOutcome.SetSwitched
+            // The account or session may have changed during either network request.
+            if (storedLogin(twitchUserId) != login.copy(verified = true) || !isActive(twitchUserId)) return EmoteEditOutcome.Failed
             when (val result = change(token, roomId, owner, set, set == active)) {
                 SevenTvEditResult.Done -> {
                     AppLog.i(TAG, "Asked 7TV to $what in ${AppLog.channel(channel)}: done")
@@ -341,7 +352,7 @@ class SevenTvEditing(
                 SevenTvEditResult.NameTaken -> EmoteEditOutcome.NameTaken
                 SevenTvEditResult.LoggedOut -> {
                     AppLog.i(TAG, "7TV no longer accepts the login")
-                    forget(twitchUserId)
+                    forget(login)
                     EmoteEditOutcome.NeedsLogin
                 }
                 is SevenTvEditResult.Refused -> {
@@ -357,6 +368,24 @@ class SevenTvEditing(
         }
     }
 
+    private suspend fun storedLogin(account: String) =
+        decode(store.data.first()[LOGINS_KEY])?.firstOrNull { it.twitchUserId == account }
+
+    /** Serialize the first check, without holding the store across a network request. */
+    private suspend fun verify(login: StoredSevenTvLogin, token: String): Boolean = verification.withLock {
+        val verified = login.copy(verified = true)
+        val current = storedLogin(login.twitchUserId)
+        if (current != login) return current == verified
+        val me = api.me(token)
+        if (me == null || me.id != login.sevenTvUserId || !me.isOf(login.twitchUserId)) {
+            // The session could belong to someone else. Only remove the local association.
+            forget(login)
+            return false
+        }
+        update { all -> all.map { if (it == login) verified else it } }
+        true
+    }
+
     override suspend fun startLogin(): SevenTvLoginStart = api.startLogin()
 
     /**
@@ -366,9 +395,10 @@ class SevenTvEditing(
      * not come back.
      */
     override suspend fun finishLogin(start: SevenTvLoginStart, code: String, account: String): Boolean {
-        if (activeUserId.value != account) return false
+        if (!isActive(account)) return false
         var unused: String? = null
         return try {
+            val previous = storedLogin(account)?.token
             val token = api.finishLogin(start, code)
             unused = token
             val me = api.me(token) ?: return false
@@ -378,14 +408,15 @@ class SevenTvEditing(
                 WebSession.clear()
                 return false
             }
-            val encrypted = withContext(Dispatchers.IO) { TokenCipher.encrypt(token) }
+            val encrypted = withContext(Dispatchers.IO) { encrypt(token) }
+            val login = StoredSevenTvLogin(account, me.id, encrypted, verified = true)
             // Not cancelled halfway, which would end the session of a login just stored.
             withContext(NonCancellable) {
                 var stored = false
                 update { all ->
-                    // Checked inside the change, so [forget] cannot come in between and miss it.
-                    stored = isActive(account)
-                    if (stored) all.filter { it.twitchUserId != account } + StoredSevenTvLogin(account, me.id, encrypted) else all
+                    // A logout or another login may have finished while 7TV was answering.
+                    stored = isActive(account) && all.firstOrNull { it.twitchUserId == account }?.token == previous
+                    if (stored) all.filter { it.twitchUserId != account } + login else all
                 }
                 if (stored) unused = null
             }
@@ -408,24 +439,28 @@ class SevenTvEditing(
         val twitchUserId = activeUserId.value ?: return
         val login = logins.value.firstOrNull { it.twitchUserId == twitchUserId } ?: return
         scope.launch {
-            forget(twitchUserId)
+            removeLogins { it.twitchUserId == twitchUserId && it.token == login.token }
             AppLog.i(TAG, "Logged out of 7TV")
-            endSession(login)
         }
     }
 
     /** Logs out of 7TV, like [logout], for the Twitch accounts no longer on the phone. */
-    suspend fun forget(twitchUserIds: Collection<String>) {
+    suspend fun forget(twitchUserIds: Collection<String>) = removeLogins { it.twitchUserId in twitchUserIds }
+
+    /** Only end the sessions this write actually removed, even if the caller goes away during it. */
+    private suspend fun removeLogins(matches: (StoredSevenTvLogin) -> Boolean) = withContext(NonCancellable) {
         var gone = emptyList<StoredSevenTvLogin>()
-        // From the store itself: [logins] may not have read it yet, right after the start.
         update { all ->
-            all.filter { it.twitchUserId !in twitchUserIds }.also { gone = all - it }
+            val (removed, kept) = all.partition(matches)
+            gone = removed
+            kept
         }
         gone.forEach { scope.launch { endSession(it) } }
     }
 
     private suspend fun endSession(login: StoredSevenTvLogin) {
-        withContext(Dispatchers.IO) { runCatching { TokenCipher.decrypt(login.token) }.getOrNull() }?.let { endSession(it) }
+        val opened = withContext(Dispatchers.IO) { runCatching { decrypt(login.token) }.getOrNull() }
+        if (opened is Decrypted.Plain) endSession(opened.text)
     }
 
     /** So [token] stops working at 7TV too, where it can be reached. */
@@ -439,11 +474,16 @@ class SevenTvEditing(
         }
     }
 
-    private suspend fun forget(twitchUserId: String) = update { all -> all.filter { it.twitchUserId != twitchUserId } }
+    private suspend fun forget(login: StoredSevenTvLogin) = update { all ->
+        all.filterNot { it.twitchUserId == login.twitchUserId && it.token == login.token }
+    }
 
     private suspend fun update(change: (List<StoredSevenTvLogin>) -> List<StoredSevenTvLogin>) {
         store.edit { p ->
-            val next = change(decode(p[LOGINS_KEY]))
+            // Never overwrite unreadable logins with an empty list.
+            val stored = decode(p[LOGINS_KEY]) ?: return@edit
+            val next = change(stored)
+            if (next == stored) return@edit
             if (next.isEmpty()) p.remove(LOGINS_KEY) else p[LOGINS_KEY] = AppJson.encodeToString(SERIALIZER, next)
         }
     }
@@ -482,8 +522,9 @@ class SevenTvEditing(
         return loaded
     }
 
-    private fun decode(text: String?): List<StoredSevenTvLogin> =
-        if (text.isNullOrEmpty()) emptyList() else runCatching { AppJson.decodeFromString(SERIALIZER, text) }.getOrDefault(emptyList())
+    private fun decode(text: String?): List<StoredSevenTvLogin>? =
+        if (text.isNullOrEmpty()) emptyList() else runCatching { AppJson.decodeFromString(SERIALIZER, text) }
+            .onFailure { AppLog.w(TAG, "Could not read the 7TV logins") }.getOrNull()
 
     private companion object {
         const val TAG = "SevenTvEditing"

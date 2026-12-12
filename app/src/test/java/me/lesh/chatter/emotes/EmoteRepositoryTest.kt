@@ -257,6 +257,45 @@ class EmoteRepositoryTest {
     }
 
     @Test
+    fun disabledDuringStatusCheckStopsFollowUpRequest() = runTest {
+        val sets = FakeSets()
+        val repo = EmoteRepository(twitch, providers, providersOn = { switchedOn }, sevenTvSetApi = sets) { clock }
+        sets.onAsked = { switchedOn = switchedOn - EmoteProvider.SevenTv }
+        repo.loadChannel(channel, userId = null)
+        assertEquals(0, providers.sevenTvChannelCalls)
+    }
+
+    @Test
+    fun channelRemovedDuringStatusCheckStopsFollowUpRequest() = runTest {
+        val sets = FakeSets()
+        val repo = EmoteRepository(twitch, providers, providersOn = { switchedOn }, sevenTvSetApi = sets) { clock }
+        sets.onAsked = { repo.removeChannel(channel) }
+        repo.loadChannel(channel, userId = null)
+        assertEquals(0, providers.sevenTvChannelCalls)
+    }
+
+    @Test
+    fun laterBatchesSkipRemovedChannelsAndStopWhenDisabled() = runTest {
+        val sets = FakeSets()
+        val repo = EmoteRepository(twitch, providers, providersOn = { switchedOn }, sevenTvSetApi = sets) { clock }
+        val ids = (1..102).map { it.toString() }
+        ids.forEach { repo.loadChannel(it, userId = null) }
+        sets.asked.clear()
+        var removed = ""
+        sets.onAsked = {
+            if (sets.asked.size == 1) {
+                removed = (ids - sets.asked.first().toSet()).first()
+                repo.removeChannel(removed)
+            } else {
+                switchedOn = switchedOn - EmoteProvider.SevenTv
+            }
+        }
+        assertTrue(repo.outdatedSevenTv()!!.isEmpty())
+        assertEquals(2, sets.asked.size)
+        assertFalse(removed in sets.asked.flatten())
+    }
+
+    @Test
     fun aStateJustAskedForIsNotAskedForAgain() = runTest {
         val sets = FakeSets()
         val emotes = EmoteRepository(twitch, providers, sevenTvSetApi = sets) { clock }

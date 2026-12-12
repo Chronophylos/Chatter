@@ -1,13 +1,11 @@
 package me.lesh.chatter.emotes
 
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
 import me.lesh.chatter.testing.FakeWebSockets
 import me.lesh.chatter.testing.FakeWebSockets.Socket
 import org.junit.Assert.assertEquals
@@ -23,6 +21,14 @@ class SevenTvEventClientTest {
     private val opened get() = sockets.opened
 
     private fun TestScope.client() = SevenTvEventClient(sockets, backgroundScope, clock = { testScheduler.currentTime + 1_000 })
+    private fun TestScope.received(client: SevenTvEventClient): List<SevenTvEvent> {
+        val events = mutableListOf<SevenTvEvent>()
+        val collector = backgroundScope.launch { client.collectEvents { events += it } }
+        runCurrent()
+        collector.cancel()
+        return events
+    }
+
     private fun Socket.greets(limit: Int = 500) = receive("""{"op":1,"d":{"heartbeat_interval":45000,"subscription_limit":$limit}}""")
     private fun Socket.confirms(times: Int) = repeat(times) { receive("""{"op":5,"d":{"command":"SUBSCRIBE","data":{}}}""") }
     private fun Socket.subscribedTo(id: String) = sent.any { """"op":35""" in it && id in it }
@@ -44,7 +50,7 @@ class SevenTvEventClientTest {
         connection.receive("""{"op":0,"d":{"type":"emote_set.update","body":{"id":"SET","pushed":[null]}}}""")
         connection.receive(renamed("after"))
 
-        assertEquals("after", (client.events.first() as SevenTvEvent.EmoteSetUpdate).renamed.single().second.name)
+        assertEquals("after", (received(client).single() as SevenTvEvent.EmoteSetUpdate).renamed.single().second.name)
         assertFalse(connection.ended)
     }
 
@@ -57,7 +63,7 @@ class SevenTvEventClientTest {
 
         repeat(500) { connection.receive(renamed("name$it")) }
 
-        val names = client.events.take(500).toList().map { (it as SevenTvEvent.EmoteSetUpdate).renamed.single().second.name }
+        val names = received(client).map { (it as SevenTvEvent.EmoteSetUpdate).renamed.single().second.name }
         assertEquals(List(500) { "name$it" }, names)
     }
 
@@ -126,27 +132,27 @@ class SevenTvEventClientTest {
     }
 
     @Test
-    fun subscribedIsOnlyWhat7tvConfirmed() = runTest {
+    fun catchUpWaitsForEveryConfirmation() = runTest {
         val client = client()
         client.setSubscriptions(cosmetics("1") + emoteSet)
         client.start()
         opened.last().greets()
         opened.last().confirms(3)
-        assertEquals("one is still to come", 0, client.timesSubscribed.value)
+        assertEquals("one is still to come", 0, client.catchUps.value)
         opened.last().confirms(1)
-        assertEquals(1, client.timesSubscribed.value)
+        assertEquals(1, client.catchUps.value)
 
         client.setSubscriptions(cosmetics("1") + SevenTvSubscription.ofObject("emote_set.update", "OTHER"))
         opened.last().receive("""{"op":5,"d":{"command":"UNSUBSCRIBE","data":{}}}""")
-        assertEquals(1, client.timesSubscribed.value)
+        assertEquals(1, client.catchUps.value)
         opened.last().confirms(1)
-        assertEquals("a set added later counts too", 2, client.timesSubscribed.value)
+        assertEquals("a set added later counts too", 2, client.catchUps.value)
 
         client.stop()
         client.start()
         opened.last().greets()
         opened.last().confirms(4)
-        assertEquals("and so does coming back", 3, client.timesSubscribed.value)
+        assertEquals("and so does coming back", 3, client.catchUps.value)
     }
 
     @Test
@@ -202,7 +208,6 @@ class SevenTvEventClientTest {
         assertTrue(socket.cancelled)
     }
 
-
     private fun TestScope.connectedClient() = client().apply {
         setSubscriptions(setOf(emoteSet))
         start()
@@ -218,7 +223,7 @@ class SevenTvEventClientTest {
         client.setNetwork(true)
         opened.last().apply { greets(); confirms(1) }
         assertEquals(2, opened.size)
-        assertEquals(2, client.timesSubscribed.value)
+        assertEquals(2, client.catchUps.value)
     }
 
     @Test
@@ -231,7 +236,7 @@ class SevenTvEventClientTest {
         advanceTimeBy(2_001)
         assertEquals(2, opened.size)
         opened.last().apply { greets(); confirms(1) }
-        assertEquals(2, client.timesSubscribed.value)
+        assertEquals(2, client.catchUps.value)
     }
 
     @Test
@@ -242,8 +247,100 @@ class SevenTvEventClientTest {
         client.start()
         opened.last().apply { greets(); confirms(1) }
         assertEquals(2, opened.size)
-        assertEquals(2, client.timesSubscribed.value)
+        assertEquals(2, client.catchUps.value)
     }
+
+    @Test
+    fun queuedWearersFromDepartedChannelAreDiscarded() = runTest {
+        val client = client()
+        client.setSubscriptions(cosmetics("1"))
+        client.start()
+        opened.single().apply { greets(); receive(badge("old")) }
+        client.setSubscriptions(cosmetics("2"))
+        opened.last().apply { greets(); receive(badge("current")) }
+        assertEquals("current", (received(client).single() as SevenTvEvent.EntitlementChanged).twitchUserId)
+    }
+
+    @Test
+    fun clearingTheCacheDiscardsQueuedAndLateEvents() = runTest {
+        val client = client()
+        client.setSubscriptions(cosmetics("1"))
+        client.start()
+        val wearers = mutableListOf("cached")
+        backgroundScope.launch {
+            client.collectEvents { wearers += (it as SevenTvEvent.EntitlementChanged).twitchUserId }
+        }
+        runCurrent()
+        // The first event has already resumed the collector. The second is still in the queue.
+        val old = opened.single().apply {
+            greets()
+            receive(badge("in flight"))
+            receive(badge("queued"))
+        }
+        client.startOver(wearers::clear)
+        old.receive(badge("late"))
+        opened.last().apply { greets(); receive(badge("current")) }
+        runCurrent()
+        assertEquals(listOf("current"), wearers)
+    }
+
+    @Test
+    fun overflowReconnectsOnceWithBackoffAndCatchesUp() = runTest {
+        val client = connectedClient()
+        val old = opened.single()
+        repeat(2_000) { old.receive(renamed("old")) }
+        assertTrue(old.cancelled)
+        client.start()
+        advanceTimeBy(999)
+        assertEquals(1, opened.size)
+        advanceTimeBy(1_002)
+        assertEquals(2, opened.size)
+        opened.last().apply { greets(); confirms(1); receive(renamed("current")) }
+        assertEquals(2, client.catchUps.value)
+        assertEquals("current", (received(client).single() as SevenTvEvent.EmoteSetUpdate).renamed.single().second.name)
+        advanceTimeBy(30_000)
+        assertEquals(2, opened.size)
+    }
+
+    @Test
+    fun replacingTheSocketCancelsItsConfirmationTimeout() = runTest {
+        val client = client()
+        client.setSubscriptions(setOf(emoteSet))
+        client.start()
+        val old = opened.single().apply { greets() }
+        advanceTimeBy(9_000)
+        client.startOver()
+        opened.last().greets()
+        old.confirms(1)
+        advanceTimeBy(1_001)
+        assertEquals(0, client.catchUps.value)
+        opened.last().confirms(1)
+        advanceTimeBy(10_000)
+        assertEquals(1, client.catchUps.value)
+    }
+
+    @Test
+    fun laterReconnectWithoutConfirmationCatchesUpOnceEvenAfterAQuickReturn() = runTest {
+        val client = connectedClient()
+        advanceTimeBy(12_000)
+        assertEquals(1, client.catchUps.value)
+        client.setNetwork(false)
+        client.setNetwork(true)
+        opened.last().greets()
+        advanceTimeBy(9_000)
+        client.start()
+        assertEquals(1, client.catchUps.value)
+        advanceTimeBy(1_001)
+        assertEquals(2, client.catchUps.value)
+        advanceTimeBy(20_000)
+        assertEquals(2, client.catchUps.value)
+        opened.last().confirms(1)
+        assertEquals("cover changes until the late confirmation", 3, client.catchUps.value)
+        assertEquals(2, opened.size)
+    }
+
+    private fun badge(id: String) =
+        """{"op":0,"d":{"type":"entitlement.create","body":{"object":{"kind":"BADGE","ref_id":"badge","user":{"connections":[{"platform":"TWITCH","id":"$id"}]}}}}}"""
 
     private fun renamed(name: String) =
         """{"op":0,"d":{"type":"emote_set.update","body":{"id":"SET","updated":[{"key":"emotes","old_value":{"id":"E","name":"before"},"value":{"id":"E","name":"$name"}}]}}}"""

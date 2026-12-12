@@ -18,11 +18,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Keeps the 7TV emotes, badges and paints of every joined channel current via the EventAPI and
@@ -69,15 +67,14 @@ class SevenTvLiveUpdates(
             var connected = false
             chat.windows.anyVisible.collectLatest { active ->
                 if (active) {
+                    // On a quick return the socket stayed open and may already have caught up.
+                    val before = if (connected) null else client.catchUps.value
                     connected = true
-                    val before = client.timesSubscribed.value
                     client.start()
                     coroutineScope {
                         // Also for channels whose first load failed and so were never subscribed.
                         launch { reloadAll() }
-                        // Subscribed first, so nothing changes unseen between the question and the pushes.
-                        withTimeoutOrNull(CONNECTION_WAIT_MS) { client.timesSubscribed.first { it != before } }
-                        client.timesSubscribed.collectLatest { catchUp() }
+                        client.catchUps.collectLatest { if (it != before) catchUp() }
                     }
                 } else if (connected) {
                     // Not in this block, which a quick return to the app cancels.
@@ -91,7 +88,7 @@ class SevenTvLiveUpdates(
             }
         }
         scope.launch {
-            client.events.collect { handle(it) }
+            client.collectEvents(::handle)
         }
     }
 
@@ -184,9 +181,6 @@ class SevenTvLiveUpdates(
     }
 
     private companion object {
-        /** A connection that takes longer is not waited for with the question what changed. */
-        const val CONNECTION_WAIT_MS = 10_000L
-
         const val CATCH_UP_RETRY_FIRST_MS = 30_000L
         const val CATCH_UP_RETRY_MAX_MS = 5 * 60_000L
         const val TAG = "SevenTvLive"

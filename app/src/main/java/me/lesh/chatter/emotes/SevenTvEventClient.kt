@@ -9,10 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -142,22 +140,26 @@ class SevenTvEventClient(
     /** Retrying without a network cannot succeed; see [setNetwork]. */
     private var networkUp = true
 
-    /** Unbounded, since 7TV says most things once per connection: a dropped one stays missing. */
-    private val _events = Channel<SevenTvEvent>(Channel.UNLIMITED)
-    /** For one collector. */
-    val events: Flow<SevenTvEvent> = _events.receiveAsFlow()
+    private class Pending(val source: WebSocket, val event: SevenTvEvent)
+    private val events = Channel<Pending>(512)
 
-    private val _timesSubscribed = MutableStateFlow(0)
-    /**
-     * Goes up whenever 7TV has confirmed every subscription: on each connection, and after new ones. It
-     * pushes nothing from before, so what changed until then has to be asked for.
-     */
-    val timesSubscribed: StateFlow<Int> = _timesSubscribed
+    /** Check at delivery too: the collector may already have taken an event when the socket closes. */
+    suspend fun collectEvents(handle: (SevenTvEvent) -> Unit) {
+        for (pending in events) synchronized(lock) {
+            if (pending.source === socket) handle(pending.event)
+        }
+    }
+
+    private var confirmationJob: Job? = null
+    private val _catchUps = MutableStateFlow(0)
+    /** Ask for changes missed before subscribing, also if 7TV never confirms the subscriptions. */
+    val catchUps: StateFlow<Int> = _catchUps
 
     fun start() = synchronized(lock) {
-        // A start while running, e.g. back in the app within its grace period, keeps the connection
-        // it has: its next hello is still a reconnect.
+        if (wanted) return@synchronized
         wanted = true
+        // A channel without a set can gain one while there is nothing to subscribe to.
+        if (subscriptions.isEmpty()) _catchUps.value++
         // During a reconnect's wait the job opens it; doing it here would skip the backoff.
         if (socket == null && networkUp && subscriptions.isNotEmpty() && reconnectJob?.isActive != true) open()
     }
@@ -169,10 +171,18 @@ class SevenTvEventClient(
 
     private fun closeSocket() {
         reconnectJob?.cancel()
-        watchdogJob?.cancel()
-        socket?.close(1000, null)
+        val ws = socket
+        discardConnection()
+        ws?.close(1000, null)
+    }
+
+    private fun discardConnection() {
         socket = null
         ready = false
+        watchdogJob?.cancel()
+        confirmationJob?.cancel()
+        // Leave the whole buffer available for the next socket, even without a collector.
+        while (events.tryReceive().isSuccess) Unit
     }
 
     /**
@@ -185,15 +195,12 @@ class SevenTvEventClient(
         if (!wanted) return@synchronized
         if (!up) {
             reconnectJob?.cancel()
-            watchdogJob?.cancel()
-            socket?.cancel()
-            socket = null
-            ready = false
+            val ws = socket
+            discardConnection()
+            ws?.cancel()
         } else if (cameBack) {
             attempt = 0
             reconnectJob?.cancel()
-            socket?.cancel()
-            socket = null
             if (subscriptions.isNotEmpty()) open()
         }
     }
@@ -202,7 +209,9 @@ class SevenTvEventClient(
      * Starts the connection over, for 7TV to tell everything again: it says who wears what only once
      * per connection.
      */
-    fun startOver() = synchronized(lock) {
+    fun startOver(clear: () -> Unit = {}) = synchronized(lock) {
+        // No event can land between clearing the cache and retiring its socket.
+        clear()
         if (socket == null) return@synchronized
         AppLog.i(TAG, "Starting over")
         closeSocket()
@@ -235,6 +244,8 @@ class SevenTvEventClient(
     }
 
     private fun subscribe(ws: WebSocket, added: Set<SevenTvSubscription>) {
+        if (added.isEmpty()) return
+        if (confirmationJob?.isActive != true) waitForConfirmation(ws)
         unconfirmed += added.size
         added.forEach { ws.send(subscriptionMessage(35, it)) }
     }
@@ -248,6 +259,20 @@ class SevenTvEventClient(
         val ws = sockets.newWebSocket(Request.Builder().url("wss://events.7tv.io/v3").build(), Listener())
         socket = ws
         startWatchdog(ws)
+        waitForConfirmation(ws)
+    }
+
+    /** One fallback per wait. A late confirmation still covers changes up to that point. */
+    private fun waitForConfirmation(ws: WebSocket) {
+        confirmationJob = scope.launch {
+            delay(10_000L)
+            synchronized(lock) {
+                if (socket === ws && confirmationJob === coroutineContext.job) {
+                    confirmationJob = null
+                    _catchUps.value++
+                }
+            }
+        }
     }
 
     /**
@@ -298,22 +323,19 @@ class SevenTvEventClient(
             AppLog.w(TAG, "Connection lost: $why, $held", error)
             // Not on the hello: a connection 7TV drops right after it would be tried again every second.
             if (connectedMs != null && connectedMs >= STABLE_AFTER_MS) attempt = 0
+            discardConnection()
             ws.cancel()
-            socket = null
-            ready = false
-            connectedAt = 0L
-            watchdogJob?.cancel()
             scheduleReconnect()
         }
         AppLog.i(TAG, "Situation: ${situation()}")
     }
 
     private inner class Listener : WebSocketListener() {
-        private fun isCurrent(ws: WebSocket) = synchronized(lock) { socket === ws }
-
         override fun onMessage(webSocket: WebSocket, text: String) {
-            if (!isCurrent(webSocket)) return
-            lastActivity = clock()
+            synchronized(lock) {
+                if (socket !== webSocket) return
+                lastActivity = clock()
+            }
             val msg = runCatching { AppJson.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
             when ((msg["op"] as? JsonPrimitive)?.intOrNull) {
                 1 -> synchronized(lock) { // hello: (re)send all subscriptions
@@ -328,11 +350,20 @@ class SevenTvEventClient(
                 }
                 0 -> dispatched(msg)?.let {
                     AppLog.d(TAG, describe(it))
-                    _events.trySend(it)
+                    val overflow = synchronized(lock) {
+                        socket === webSocket && events.trySend(Pending(webSocket, it)).isFailure
+                    }
+                    // 7TV describes wearers only once per connection. Reconnect with the usual
+                    // backoff to get them again and check for missed emote changes.
+                    if (overflow) lost(webSocket, "event queue full")
                 }
                 2 -> AppLog.v(TAG, "Heartbeat")
                 5 -> if (confirmsSubscription(msg)) synchronized(lock) {
-                    if (socket === webSocket && unconfirmed > 0 && --unconfirmed == 0) _timesSubscribed.value++
+                    if (socket === webSocket && unconfirmed > 0 && --unconfirmed == 0) {
+                        confirmationJob?.cancel()
+                        confirmationJob = null
+                        _catchUps.value++
+                    }
                 }
                 // Reconnect requested, end of stream.
                 4, 7 -> lost(webSocket, "7TV asked to reconnect (op ${msg["op"]})")

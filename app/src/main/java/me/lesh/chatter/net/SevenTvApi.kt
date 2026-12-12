@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -64,7 +65,7 @@ data class SevenTvConnection(val platform: String = "", val platformId: String =
 
 /** The 7TV account of a login. */
 @Serializable
-data class SevenTvMe(val id: String = "", val connections: List<SevenTvConnection> = emptyList()) {
+data class SevenTvMe(val id: String, val connections: List<SevenTvConnection>) {
     fun isOf(twitchUserId: String) = connections.any { it.platform == "TWITCH" && it.platformId == twitchUserId }
 }
 
@@ -160,11 +161,10 @@ class SevenTvApi(private val http: OkHttpClient) : SevenTvPresenceApi, SevenTvSe
     suspend fun channel(channelId: String): SevenTvChannel? =
         SevenTvAnswers.channel(gql(null, CHANNEL, buildJsonObject { put("id", channelId) }))
 
-    override suspend fun activeSets(channelIds: Collection<String>): Map<String, SevenTvSetState> =
-        channelIds.chunked(SETS_PER_QUERY).fold(emptyMap()) { states, ids ->
-            val variables = buildJsonObject { ids.forEachIndexed { i, id -> put("c$i", id) } }
-            states + SevenTvAnswers.activeSets(retryTransient("7TV set states") { gql(null, activeSetsQuery(ids.size), variables) }, ids)
-        }
+    override suspend fun activeSets(channelIds: Collection<String>): Map<String, SevenTvSetState> {
+        val variables = buildJsonObject { channelIds.forEachIndexed { i, id -> put("c$i", id) } }
+        return SevenTvAnswers.activeSets(gql(null, activeSetsQuery(channelIds.size), variables), channelIds.toList())
+    }
 
     override suspend fun wearerId(twitchUserId: String): String? =
         SevenTvAnswers.wearerId(gql(null, WEARER, buildJsonObject { put("id", twitchUserId) }))
@@ -289,9 +289,6 @@ class SevenTvApi(private val http: OkHttpClient) : SevenTvPresenceApi, SevenTvSe
         const val V4 = "https://api.7tv.app/v4"
 
         const val PRESENCE_IN_CHANNEL = 1
-
-        /** 7TV refuses a query too complex for it, which is at about 80 channels. */
-        const val SETS_PER_QUERY = 50
 
         /** One query for all channels, each under the name of its variable. */
         fun activeSetsQuery(channels: Int): String {
@@ -418,9 +415,19 @@ internal object SevenTvAnswers {
         return AppJson.decodeFromJsonElement(SetsData.serializer(), data).users?.userByConnection?.ownedEmoteSets
     }
 
-    fun me(answer: GqlAnswer): SevenTvMe? =
-        (((answer.data as? JsonObject)?.get("users") as? JsonObject)?.get("me") as? JsonObject)
-            ?.let { AppJson.decodeFromJsonElement(SevenTvMe.serializer(), it) }?.takeIf { it.id.isNotEmpty() }
+    /** A partial or failed response cannot tell us whether to discard an existing login. */
+    fun me(answer: GqlAnswer): SevenTvMe? {
+        answer.errors.firstOrNull()?.let {
+            if (it.status == 401) return null
+            throw HttpException(it.status ?: 200, it.message)
+        }
+        val users = (answer.data as? JsonObject)?.get("users") as? JsonObject
+        val me = users?.get("me") ?: throw HttpException(200, "Missing login")
+        if (me == JsonNull) return null
+        return AppJson.decodeFromJsonElement(SevenTvMe.serializer(), me).also {
+            require(it.id.isNotBlank() && it.connections.all { link -> link.platform.isNotBlank() && link.platformId.isNotBlank() })
+        }
+    }
 
     fun editResult(answer: GqlAnswer): SevenTvEditResult {
         val error = answer.errors.firstOrNull() ?: return SevenTvEditResult.Done

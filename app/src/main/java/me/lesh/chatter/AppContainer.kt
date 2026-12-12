@@ -344,7 +344,9 @@ class AppContainer(
             .build()
     }
 
-    val storage = StorageUsage(context, { diskCache }, http.cache, emoteListFiles, botCommands, badges, askSevenTvAgain = { sevenTvEvents.startOver() })
+    val storage = StorageUsage(context, { diskCache }, http.cache, emoteListFiles, botCommands, badges) {
+        sevenTvEvents.startOver(badges::forgetCosmetics)
+    }
 
     private fun emoteOptions() = settings.settings.value.let {
         EmoteOptions(

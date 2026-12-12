@@ -13,6 +13,7 @@ import me.lesh.chatter.net.SevenTvSetState
 import me.lesh.chatter.net.ThirdPartyEmoteApi
 import me.lesh.chatter.net.TrustedImages
 import me.lesh.chatter.net.TwitchEmoteApi
+import me.lesh.chatter.net.retryTransient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -398,12 +399,15 @@ class EmoteRepository(
         if (sevenTvSetApi == null || EmoteProvider.SevenTv !in providersOn()) return emptyMap()
         // The others still wait for their first answer, or owe one and are asked again anyway.
         val loaded = synchronized(channelLock) {
-            channelLifetimes.keys.filter { it in answered && EmoteProvider.SevenTv !in channelMissing[it].orEmpty() }
+            channelLifetimes.filterKeys { it in answered && EmoteProvider.SevenTv !in channelMissing[it].orEmpty() }
         }
         if (loaded.isEmpty()) return emptyMap()
-        val states = safe("7TV set states") { sevenTvSetApi.activeSets(loaded) } ?: return null
-        return loaded.filter { sevenTvStates[it] != states[it] }.associateWith { states[it] }
-            .also { AppLog.d(TAG, "7TV sets changed in ${it.size} of ${loaded.size} channel(s)") }
+        val states = querySevenTvSets(loaded) ?: return null
+        if (EmoteProvider.SevenTv !in providersOn()) return emptyMap()
+        return synchronized(channelLock) {
+            loaded.filter { (id, lifetime) -> channelLifetimes[id] === lifetime && sevenTvStates[id] != states[id] }
+                .keys.associateWith { states[it] }
+        }.also { AppLog.d(TAG, "7TV sets changed in ${it.size} of ${loaded.size} channel(s)") }
     }
 
     /**
@@ -566,7 +570,12 @@ class EmoteRepository(
         }
         EmoteProvider.SevenTv -> answer(provider) {
             // Before the emotes, not alongside: read after them, it could hide a change they lack.
-            val state = knownState ?: sevenTvState(channelId)
+            val state = knownState ?: withTimeoutOrNull(SET_STATE_WAIT_MS) {
+                querySevenTvSets(mapOf(channelId to lifetime))?.get(channelId)
+            }
+            if (provider !in providersOn() || synchronized(channelLock) { channelLifetimes[channelId] !== lifetime }) {
+                return@answer null
+            }
             val user = thirdParty.sevenTvChannel(channelId)
             val set = user?.emoteSet?.id?.takeIf { it.isNotEmpty() }
             onSevenTvIds(SevenTvIds(set, user?.user?.id?.takeIf { it.isNotEmpty() }, state?.takeIf { it.setId == set }))
@@ -575,9 +584,21 @@ class EmoteRepository(
         EmoteProvider.Twitch -> null
     }
 
-    /** Not waited for long: without it the channel counts as outdated once. */
-    private suspend fun sevenTvState(channelId: String): SevenTvSetState? =
-        withTimeoutOrNull(SET_STATE_WAIT_MS) { safe("7TV set state") { sevenTvSetApi?.activeSets(listOf(channelId))?.get(channelId) } }
+    /** A previous batch or a retry delay can outlive a channel or the provider setting. */
+    private suspend fun querySevenTvSets(loaded: Map<String, Any>): Map<String, SevenTvSetState>? {
+        val api = sevenTvSetApi ?: return null
+        val states = mutableMapOf<String, SevenTvSetState>()
+        for (batch in loaded.keys.chunked(SETS_PER_QUERY)) {
+            states += safe("7TV set states") {
+                retryTransient("7TV set states") {
+                    if (EmoteProvider.SevenTv !in providersOn()) return@retryTransient emptyMap()
+                    val ids = synchronized(channelLock) { batch.filter { channelLifetimes[it] === loaded[it] } }
+                    if (ids.isEmpty()) emptyMap() else api.activeSets(ids)
+                }
+            } ?: return null
+        }
+        return states
+    }
 
     /** One provider's answer, or null. [ServiceTrouble] reports the outage once per run. */
     private suspend fun <T> answer(provider: EmoteProvider, block: suspend () -> T): T? = try {
@@ -649,6 +670,9 @@ class EmoteRepository(
 
     private companion object {
         const val TAG = "EmoteRepository"
+
+        /** 7TV refuses a query at about 80 channels. */
+        const val SETS_PER_QUERY = 50
 
         /** The providers asked for emotes. Twitch is not one of them. */
         val THIRD_PARTY = setOf(EmoteProvider.Ffz, EmoteProvider.Bttv, EmoteProvider.SevenTv)
