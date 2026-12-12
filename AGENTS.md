@@ -131,15 +131,17 @@ after the push: get the subject right before committing.
 - **Comments say why, in a line or three.** The Twitch quirk, the Compose limitation, the choice
   between two designs. No history ("used to", "before this change"), no retelling of the code
   below. KDoc goes on types and on any function whose purpose is not obvious from its name.
-- **A new setting touches five places:** the `Settings` data class, a key and setter in
-  `SettingsRepository`, a setter on `MainViewModel`, a row on its page in `ui/settings/`, and a line
-  in `SEARCH_INDEX` in `SettingsScreen` so the search finds it. A new category also gets the day of
-  its release as `SettingsPage.released`, which marks it as new.
+- **A new setting touches six places:** the `Settings` data class, its key in `StoredSettings` with a
+  line in `read` and `writeAll`, a setter in `SettingsRepository`, a setter on `MainViewModel`, a row
+  on its page in `ui/settings/`, and a line in `SEARCH_INDEX` in `ui/settings/SettingsSearchPage.kt`
+  so the search finds it. A new category also gets the day of its release as
+  `SettingsPage.released`, which marks it as new.
 - **Log through `AppLog`, names only marked.** It feeds the log under Settings → About Chatter → Log that
   users put into bug reports, and the last 5,000 lines are stored on the phone. Use `AppLog.v` for
-  what happens many times a minute. A name goes in through `AppLog.channel`, `AppLog.user` or
-  `AppLog.hidden`, so only the full log shows it; messages never go in. `LogPrivacy` cleans links,
-  error pages and secrets from the private log, but cannot know a name.
+  what happens many times a minute, and `AppLog.v(tag) { … }` when the line takes work to put
+  together: the log's own thread does that work. A name goes in through `AppLog.channel`,
+  `AppLog.user` or `AppLog.hidden`, so only the full log shows it; messages never go in.
+  `LogPrivacy` cleans links, error pages and secrets from the private log, but cannot know a name.
 - **Parsing gets a test.** Anything that reads a format — IRC tags, 7TV events, the changelog —
   gets a test in `app/src/test/`.
 
@@ -153,6 +155,9 @@ after the push: get the subject right before committing.
 
 The debug build is an app of its own, `me.lesh.chatter.dev` (Chatter Dev), next to the release
 (`me.lesh.chatter`, Chatter) and Nightly (`me.lesh.chatter.nightly`, Chatter Nightly).
+
+An emulator you start is yours to shut down: `adb -s <serial> emu kill` once its tests are done,
+and before you hand back. Nothing else stops it, and each one holds 2–3 GB of memory for good.
 
 ### Screenshot tests
 

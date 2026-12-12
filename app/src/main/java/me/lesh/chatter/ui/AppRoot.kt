@@ -66,6 +66,13 @@ fun AppRoot(vm: MainViewModel) {
     // The send screen's way to its uploader settings; back from there returns to the picture.
     val requestedSettings by vm.requestedSettingsPage.collectAsStateWithLifecycle()
     LaunchedEffect(requestedSettings) { if (requestedSettings != null) showSettings = true }
+    // The settings have Twitch's login page for another account and show who is logged in after it.
+    val requestedLogin by vm.requestedLogin.collectAsStateWithLifecycle()
+    LaunchedEffect(requestedLogin) {
+        if (!requestedLogin) return@LaunchedEffect
+        vm.closeRecap()
+        showSettings = true
+    }
     // A debug link replaces whatever is open with its screen.
     val devLink by vm.requestedDevLink.collectAsStateWithLifecycle()
     LaunchedEffect(devLink) {
@@ -88,12 +95,12 @@ fun AppRoot(vm: MainViewModel) {
     // Kept while the look back slides away, after the year was cleared.
     var shownRecapYear by remember { mutableIntStateOf(0) }
     recapYear?.let { shownRecapYear = it }
-    val pictureOpened by vm.pictureOpened.collectAsStateWithLifecycle()
+    val pictureOpened by vm.pictureInput.opened.collectAsStateWithLifecycle()
     LaunchedEffect(pictureOpened) {
         if (!pictureOpened) return@LaunchedEffect
         showSettings = false
         vm.closeRecap()
-        vm.pictureOpened.value = false
+        vm.pictureInput.acknowledgeOpen()
     }
     when (auth) {
         AuthState.Loading -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
@@ -203,6 +210,7 @@ fun AppRoot(vm: MainViewModel) {
             UpdateNotesSheet(vm)
             CrashOfferSheet(vm)
             SevenTvLoginHost(vm)
+            LoginEndedSheet(vm)
         }
     }
 }

@@ -7,6 +7,7 @@ import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.chat.ChatRepository
 import me.lesh.chatter.chat.Segment
 import me.lesh.chatter.net.SevenTvSetState
+import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.settings.Settings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,8 +28,10 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Keeps the 7TV emotes, badges and paints of every joined channel current via the EventAPI and
  * reports emote changes in the chat (if enabled).
  *
- * To save battery the connection only runs while the app is on screen; every new connection catches
- * up on the emotes.
+ * The connection stays up for [BACKGROUND_GRACE_MS] after the app leaves the screen: 7TV tells who
+ * wears which badge and paint only at the moment they write, so messages written meanwhile would
+ * otherwise keep their plain Twitch color. After that its heartbeats, a wakeup every 45 s or so, cost
+ * more battery than they bring, and coming back reconnects and reloads the emotes once.
  */
 class SevenTvLiveUpdates(
     private val context: Context,
@@ -62,8 +65,11 @@ class SevenTvLiveUpdates(
             }
         }
         scope.launch {
+            // A start in the background, e.g. after a phone restart, connects only once the app is opened.
+            var connected = false
             chat.windows.anyVisible.collectLatest { active ->
                 if (active) {
+                    connected = true
                     val before = client.timesSubscribed.value
                     client.start()
                     coroutineScope {
@@ -73,9 +79,13 @@ class SevenTvLiveUpdates(
                         withTimeoutOrNull(CONNECTION_WAIT_MS) { client.timesSubscribed.first { it != before } }
                         client.timesSubscribed.collectLatest { catchUp() }
                     }
-                } else {
-                    client.stop()
+                } else if (connected) {
                     // Not in this block, which a quick return to the app cancels.
+                    scope.launch(Dispatchers.IO) { badges.keepCosmetics() }
+                    delay(BACKGROUND_GRACE_MS)
+                    connected = false
+                    AppLog.i(TAG, "Closing 7TV events after ${BACKGROUND_GRACE_MS / 60_000} min in the background")
+                    client.stop()
                     scope.launch(Dispatchers.IO) { badges.keepCosmetics() }
                 }
             }
@@ -179,5 +189,7 @@ class SevenTvLiveUpdates(
 
         const val CATCH_UP_RETRY_FIRST_MS = 30_000L
         const val CATCH_UP_RETRY_MAX_MS = 5 * 60_000L
+        const val TAG = "SevenTvLive"
+        const val BACKGROUND_GRACE_MS = 30 * 60_000L
     }
 }

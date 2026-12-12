@@ -31,6 +31,7 @@ import me.lesh.chatter.ui.chat.NicknameSheet
 import me.lesh.chatter.ui.chat.NoteSheet
 import me.lesh.chatter.ui.chat.ThreadSheet
 import me.lesh.chatter.ui.chat.UserCardSheet
+import me.lesh.chatter.ui.chat.rememberAnswerGestureLabels
 import me.lesh.chatter.ui.chat.withoutAttachments
 import kotlinx.coroutines.launch
 
@@ -88,6 +89,8 @@ fun ChatSheets(
     val scope = rememberCoroutineScope()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val modChannels by vm.modChannels.collectAsStateWithLifecycle()
+    val suspiciousChatters by vm.suspiciousChatters.collectAsStateWithLifecycle()
+    val penalizedChatters by vm.penalizedChatters.collectAsStateWithLifecycle()
     val blockedLogins by vm.blockedLogins.collectAsStateWithLifecycle()
     val nicknames by vm.nicknames.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle()
@@ -97,6 +100,9 @@ fun ChatSheets(
         UserCardSheet(
             item = item,
             canModerate = item.channel in modChannels,
+            // What Twitch said since the message, e.g. a mod restricted them meanwhile.
+            suspicion = item.login?.let { suspiciousChatters[item.channel]?.get(it.lowercase()) } ?: item.suspicion,
+            penalty = item.login?.let { penalizedChatters[item.channel]?.get(it.lowercase()) },
             guest = guest,
             style = if (settings.userCardAttachments) style else style.withoutAttachments(),
             imageLoader = loader,
@@ -121,13 +127,16 @@ fun ChatSheets(
             // A guest has no inbox to find it in.
             saved = if (guest) null else remember(savedMessages, item.id) { savedMessages.any { it.id == item.id } },
             onSave = { keep -> if (keep) vm.saveMessage(item) else vm.unsaveMessage(item.id) },
-            onTimeout = { vm.timeoutUser(item, it) },
-            onBan = { vm.banUser(item) },
+            onTimeout = { seconds, reason -> vm.timeoutUser(item, seconds, reason) },
+            onBan = { reason -> vm.banUser(item, reason) },
+            onLowTrust = { vm.setLowTrust(item, it) },
+            onLiftPenalty = { vm.liftPenalty(item) },
             onDismiss = { sheets.actionItem = null },
         )
     }
     vm.catchUp?.let { CatchUpSheet(it, onDismiss = vm::closeCatchUp) }
     sheets.threadOf?.let { opened ->
+        val answerLabels = rememberAnswerGestureLabels(canAnswer = !guest && !settings.readOnly)
         // After an answer is sent, the next one goes to the last answered message, in the same
         // conversation.
         var target by remember(opened) { mutableStateOf(opened) }
@@ -139,7 +148,7 @@ fun ChatSheets(
             following = if (guest) null else remember(followed, threadId) { vm.isFollowingThread(threadId) },
             onFollow = { vm.followThread(threadId, it) },
             messages = remember(opened.channel) { vm.chat(opened.channel) },
-            style = style,
+            style = remember(style, answerLabels) { style.copy(gestureLabels = answerLabels) },
             imageLoader = loader,
             partners = partnerMarks,
             onAnswer = { if (vm.startReply(it)) target = it },
@@ -183,15 +192,16 @@ fun ChatSheets(
             emotes = tap.seg.all,
             channel = tap.channel,
             imageLoader = loader,
-            onInsert = { vm.insertEmote(it) },
+            onInsert = { vm.autocomplete.insertEmote(it) },
             onHide = vm::hideEmote,
             onDismiss = { sheets.emoteCard = null },
-            editing = vm.emoteEditing,
+            editing = vm.sevenTv.editing,
         )
     }
     if (sheets.showAdd) {
         AddChannelSheet(
             search = vm::searchChannels,
+            loadModerated = vm::moderatedChannelsToAdd,
             imageLoader = vm.imageLoader,
             onAdd = vm::addChannel,
             onDismiss = { sheets.showAdd = false },
@@ -231,11 +241,11 @@ internal fun ChannelEmotePicker(
     channel: String?,
     modifier: Modifier,
     settled: () -> Boolean,
-    onPick: (Emote) -> Unit = vm::insertEmote,
-    onPickEmoji: (Emoji) -> Unit = vm::insertEmoji,
+    onPick: (Emote) -> Unit = vm.autocomplete::insertEmote,
+    onPickEmoji: (Emoji) -> Unit = vm.autocomplete::insertEmoji,
 ) {
     val emoteVersion by vm.emoteVersion.collectAsStateWithLifecycle()
-    val emotes = remember(channel, emoteVersion) { vm.emotesFor(channel) }
+    val emotes = remember(channel, emoteVersion) { vm.inputEmotes.forChannel(channel) }
     // Otherwise the picker would build its tabs twice: without emoji in the first frame, then with.
     val emoji by produceState(vm.emojiReady ?: emptyList()) { value = vm.emoji() }
     val owners = remember(emoteVersion) { vm.emoteOwners() }

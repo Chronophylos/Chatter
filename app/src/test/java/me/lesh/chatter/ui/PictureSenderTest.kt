@@ -3,15 +3,22 @@ package me.lesh.chatter.ui
 import androidx.compose.ui.text.input.TextFieldValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import me.lesh.chatter.auth.Decrypted
 import me.lesh.chatter.chat.SendResult
+import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.HttpException
+import me.lesh.chatter.upload.CustomUploader
 import me.lesh.chatter.upload.Deletion
 import me.lesh.chatter.upload.Picture
 import me.lesh.chatter.upload.UploadedPicture
 import me.lesh.chatter.upload.PresetUploader
+import me.lesh.chatter.upload.UploadHost
 import me.lesh.chatter.upload.UploadTarget
+import me.lesh.chatter.upload.UploaderSetup
+import me.lesh.chatter.upload.UploaderStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,7 +31,7 @@ import java.io.IOException
 @OptIn(ExperimentalCoroutinesApi::class)
 class PictureSenderTest {
     private val picture = Picture(File("shared.png"), "image/png")
-    private val online = UploadedPicture("https://kappa.lol/AbCdE", Deletion("https://kappa.lol/api/delete?key=k", inBrowser = false))
+    private val online = UploadedPicture("https://kappalol.com/AbCdE", Deletion("https://kappalol.com/api/delete?key=k", inBrowser = false))
 
     /** Hands every upload and message to the test, which decides how each one ends. */
     private class ControlledOutbox : PictureOutbox {
@@ -33,6 +40,8 @@ class PictureSenderTest {
         val remembered = mutableListOf<UploadedPicture>()
         val reported = mutableListOf<SendResult>()
         val discarded = mutableListOf<Picture>()
+        val sentAs = mutableListOf<String?>()
+        override var account: String? = "me"
 
         override suspend fun upload(picture: Picture, target: UploadTarget, onProgress: (Float) -> Unit): UploadedPicture =
             CompletableDeferred<UploadedPicture>().also(uploads::addLast).await()
@@ -41,8 +50,10 @@ class PictureSenderTest {
             remembered += uploaded
         }
 
-        override suspend fun send(channel: String, text: String): SendResult =
-            CompletableDeferred<SendResult>().also { sends.addLast("$channel: $text" to it) }.await()
+        override suspend fun send(channel: String, text: String, account: String?): SendResult {
+            sentAs += account
+            return CompletableDeferred<SendResult>().also { sends.addLast("$channel: $text" to it) }.await()
+        }
 
         override suspend fun report(result: SendResult) {
             reported += result
@@ -78,7 +89,7 @@ class PictureSenderTest {
         assertEquals(PictureStep.Sending, sender.step)
         assertEquals(listOf(online), outbox.remembered)
         val (message, result) = outbox.sends.removeFirst()
-        assertEquals("forsen: look at this https://kappa.lol/AbCdE", message)
+        assertEquals("forsen: look at this https://kappalol.com/AbCdE", message)
 
         result.complete(SendResult.Ok)
         scope.runCurrent()
@@ -94,7 +105,7 @@ class PictureSenderTest {
         scope.runCurrent()
         outbox.uploads.removeFirst().complete(online)
         scope.runCurrent()
-        assertEquals("forsen: https://kappa.lol/AbCdE", outbox.sends.removeFirst().first)
+        assertEquals("forsen: https://kappalol.com/AbCdE", outbox.sends.removeFirst().first)
     }
 
     @Test
@@ -115,6 +126,39 @@ class PictureSenderTest {
         assertTrue(outbox.uploads.isEmpty())
         assertEquals(PictureStep.Sending, sender.step)
         assertEquals(1, outbox.sends.size)
+    }
+
+    @Test
+    fun aSecondTapUploadsNothingMore() {
+        openAndType()
+        sender.send()
+        sender.send()
+        scope.runCurrent()
+        assertEquals(1, outbox.uploads.size)
+    }
+
+    /** An upload takes a while; the account may change meanwhile, by hand or because a login ran out. */
+    @Test
+    fun theLinkGoesOutAsTheAccountOfTheTap() {
+        openAndType()
+        sender.send()
+        scope.runCurrent()
+        outbox.account = "second"
+        outbox.uploads.removeFirst().complete(online)
+        scope.runCurrent()
+        assertEquals(listOf<String?>("me"), outbox.sentAs)
+
+        // The chat sends nothing for an account that is no longer active.
+        outbox.sends.removeFirst().second.complete(SendResult.NotConnected)
+        scope.runCurrent()
+        assertEquals(PictureStep.NotSent, sender.step)
+        assertTrue(sender.isOpen)
+        assertEquals(online, sender.uploaded)
+
+        sender.send()
+        scope.runCurrent()
+        assertTrue(outbox.uploads.isEmpty())
+        assertEquals(listOf("me", "second"), outbox.sentAs)
     }
 
     @Test
@@ -173,11 +217,65 @@ class PictureSenderTest {
 
         val again = PictureSender(scope, ControlledOutbox()) {}
         again.restore(saved!!) { id -> catbox.takeIf { it.id == id } }
+        scope.runCurrent()
         assertEquals(file, again.picture?.file)
         assertEquals("hi", again.text.text)
         assertEquals("xqc", again.channel)
         assertEquals(catbox, again.uploader)
         assertNull(again.uploaded)
+    }
+
+    /** The file with the sites is read in the background, so right after the start they are not there yet. */
+    @Test
+    fun aRestoredPictureWaitsForItsOwnSite() {
+        val own = CustomUploader("mine", UploadHost("https://img.example/upload", "file", "link"))
+        val again = restoredTo("mine", UploaderSetup(custom = listOf(own)))
+        assertTrue(again.isOpen)
+        assertFalse(again.canSend)
+        again.send()
+
+        scope.runCurrent()
+        assertEquals(UploadTarget.of(own), again.uploader)
+        assertTrue(again.canSend)
+    }
+
+    @Test
+    fun aRestoredPictureKeepsTheKeyOfItsSite() {
+        val again = restoredTo("catbox.moe", UploaderSetup(keys = mapOf("catbox.moe" to "hash")))
+        scope.runCurrent()
+        assertEquals(UploadTarget.of(PresetUploader.Catbox, "hash"), again.uploader)
+    }
+
+    @Test
+    fun aRestoredPictureGoesToTheDefaultOnceItsSiteIsGone() {
+        val again = restoredTo("removed", UploaderSetup(), default = "nuuls.com")
+        scope.runCurrent()
+        assertEquals("nuuls.com", again.uploader?.id)
+    }
+
+    @Test
+    fun aPictureAlreadyOnlineIsSentWithoutASite() {
+        val again = restoredTo("removed", UploaderSetup(), link = online.link)
+        again.send()
+        scope.runCurrent()
+        assertEquals("xqc: hi https://kappalol.com/AbCdE", outbox.sends.removeFirst().first)
+        assertTrue(outbox.uploads.isEmpty())
+    }
+
+    /** A window brought back with a picture for [site], while [stored] still waits to be read. */
+    private fun restoredTo(site: String, stored: UploaderSetup, default: String = "kappalol.com", link: String? = null): PictureSender {
+        val file = File.createTempFile("picture", ".png").apply { deleteOnExit() }
+        val sites = File.createTempFile("uploaders", ".json").apply { deleteOnExit() }
+        sites.writeText(AppJson.encodeToString(stored))
+        val store = UploaderStore(
+            sites, scope, io = StandardTestDispatcher(scope.testScheduler),
+            encrypt = { it }, decrypt = { Decrypted.Plain(it) },
+        )
+        return PictureSender(scope, outbox) {}.apply {
+            restore(AppJson.encodeToString(SavedPicture(file.path, "image/png", "hi", "xqc", site, link))) {
+                store.stored().targetOrDefault(it, default)
+            }
+        }
     }
 
     @Test

@@ -80,7 +80,6 @@ import me.lesh.chatter.settings.TapAction
 import me.lesh.chatter.ui.channels.ChannelPages
 import me.lesh.chatter.ui.channels.ChannelTabBar
 import me.lesh.chatter.ui.channels.ChannelTopBar
-import me.lesh.chatter.ui.channels.OfferUndoRemoval
 import me.lesh.chatter.ui.chat.ChannelMark
 import me.lesh.chatter.ui.chat.ChatActivity
 import me.lesh.chatter.ui.chat.ChatList
@@ -94,6 +93,7 @@ import me.lesh.chatter.ui.chat.PinnedBar
 import me.lesh.chatter.ui.chat.SendLater
 import me.lesh.chatter.ui.chat.SharedEmotes
 import me.lesh.chatter.ui.chat.noteTouches
+import me.lesh.chatter.ui.chat.rememberChatGestureLabels
 import me.lesh.chatter.ui.chat.rememberChatStyle
 import me.lesh.chatter.ui.chat.rememberEmoteFrameRate
 import me.lesh.chatter.ui.chat.screenOnWhileChatMoves
@@ -167,7 +167,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    OfferUndoRemoval(vm, snackbar)
+    OfferUndo(vm, snackbar)
     // One page per channel, or many with the channels repeating so swiping wraps around. Only the
     // settings can change that, and opening them removes this screen from composition, so the pager
     // is always created with the current mode.
@@ -196,7 +196,10 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
     // An idle chat next to a stream keeps animating, at a lower frame rate.
     val activity = remember { ChatActivity() }
     val emoteFrameRate = rememberEmoteFrameRate(activity, settings.slowIdleEmotes)
-    val style = rememberChatStyle(settings, nicknames, rewardNames, powerSave, saveData, emoteFrameRate, hiddenEmotes, hiddenBadges)
+    val style = rememberChatStyle(
+        settings, nicknames, rewardNames, powerSave, saveData, emoteFrameRate, hiddenEmotes, hiddenBadges,
+        rememberChatGestureLabels(settings, guest),
+    )
     // Only while this screen is in front: the bubble draws the same shared emotes, and the main
     // window being idle should not slow them there.
     LifecycleStartEffect(emoteFrameRate) {
@@ -341,7 +344,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                 onRemove = vm::removeChannel,
                 onRename = { sheets.renameTarget = it },
                 onMove = vm::moveChannel,
-                onMenuOpen = vm::prepareChannelPage,
+                onMenuOpen = vm.channelPages::prepare,
                 onOpenChannel = onOpenChannel,
                 onInbox = onInbox.takeUnless { guest },
                 inboxUnread = inboxUnread,
@@ -371,7 +374,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                 onRemove = vm::removeChannel,
                 onRename = { sheets.renameTarget = it },
                 onMove = vm::moveChannel,
-                onMenuOpen = vm::prepareChannelPage,
+                onMenuOpen = vm.channelPages::prepare,
                 onOpenChannel = onOpenChannel,
                 onInbox = onInbox.takeUnless { guest },
                 inboxUnread = inboxUnread,
@@ -451,6 +454,10 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                                         MessageGesture.NameTap -> settings.nameTap
                                         MessageGesture.Hold -> TapAction.UserCard
                                         // A tap on the reply line opens the conversation.
+                                        MessageGesture.Allow, MessageGesture.Deny -> {
+                                            vm.resolveHeld(item, allow = gesture == MessageGesture.Allow)
+                                            return@ChatList
+                                        }
                                         MessageGesture.Thread -> {
                                             // Otherwise the input keeps focus under the sheet and gets the
                                             // keyboard back when it closes.
@@ -548,16 +555,18 @@ private fun ChatInput(
         ?.let { roomStates[it] ?: RoomState() }
     InputBar(
         value = vm.input,
-        onValueChange = { activity.note(); vm.onInputChange(it) },
-        enabled = vm.sendChannel != null && connection == ConnectionState.Connected,
+        onValueChange = { activity.note(); vm.autocomplete.onInputChange(it) },
+        enabled = vm.sendChannel != null,
+        connected = connection == ConnectionState.Connected,
+        sending = vm.sendingShown,
         replyTo = vm.replyTo.takeIf { inThread || sheets.threadOf == null },
-        suggestions = vm.suggestions,
-        argumentHint = vm.argumentHint,
+        suggestions = vm.autocomplete.suggestions,
+        argumentHint = vm.autocomplete.argumentHint,
         tuckedHint = vm.tuckedHint,
         onTuckedHint = vm::tuckHint,
         draftShown = vm.draftShown,
         imageLoader = loader,
-        onSuggestion = vm::applySuggestion,
+        onSuggestion = vm.autocomplete::applySuggestion,
         // In the conversation the reply is the point; it closes with the sheet.
         onCancelReply = if (inThread) null else vm::cancelReply,
         emotePicker = { modifier, settled -> ChannelEmotePicker(vm, vm.sendChannel, modifier, settled) },
@@ -592,7 +601,7 @@ private class PictureSources(val pick: () -> Unit, val takePhoto: (() -> Unit)?)
 /** Opens Android's photo picker, which needs no storage permission; the pick opens the send screen. */
 @Composable
 private fun pickPicture(vm: MainViewModel): () -> Unit {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm::openPicture) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm.pictureInput::openPicture) }
     return { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
@@ -608,27 +617,27 @@ private fun takePhoto(vm: MainViewModel): (() -> Unit)? {
     // Saved, as Android may end Chatter while the camera app is open.
     var pendingPhoto by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        pendingPhoto?.let { vm.openPhoto(File(it), taken) }
+        pendingPhoto?.let { vm.pictureInput.openPhoto(File(it), taken) }
         pendingPhoto = null
     }
     fun startCamera() {
         val photo = try {
-            vm.photoTarget()
+            vm.pictureInput.photoTarget()
         } catch (_: IOException) {
             // The phone's storage is full, for one.
-            vm.cameraUnavailable(noRoom = true)
+            vm.pictureInput.cameraUnavailable(noRoom = true)
             return
         }
         try {
             camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.files", photo))
             pendingPhoto = photo.path
         } catch (_: ActivityNotFoundException) {
-            vm.openPhoto(photo, taken = false)
-            vm.cameraUnavailable()
+            vm.pictureInput.openPhoto(photo, taken = false)
+            vm.pictureInput.cameraUnavailable()
         } catch (_: SecurityException) {
             // The camera was taken away between the check and the start, e.g. in Android's settings.
-            vm.openPhoto(photo, taken = false)
-            vm.cameraUnavailable(blocked = true)
+            vm.pictureInput.openPhoto(photo, taken = false)
+            vm.pictureInput.cameraUnavailable(blocked = true)
         }
     }
     // Android refuses without a dialog once the user has refused twice; then only the app's
@@ -640,7 +649,7 @@ private fun takePhoto(vm: MainViewModel): (() -> Unit)? {
         val noDialog = !reasonBefore && !reasonAfter && SystemClock.elapsedRealtime() - askedAt < SILENT_REFUSAL_MS
         when {
             granted -> startCamera()
-            noDialog -> vm.cameraUnavailable(blocked = true)
+            noDialog -> vm.pictureInput.cameraUnavailable(blocked = true)
         }
     }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }

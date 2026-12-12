@@ -65,7 +65,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
@@ -79,12 +78,14 @@ import kotlinx.coroutines.delay
 import me.lesh.chatter.R
 import me.lesh.chatter.badges.Badge
 import me.lesh.chatter.badges.NamePaint
+import me.lesh.chatter.chat.AutoModHold
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.LinkText
 import me.lesh.chatter.chat.MessageKind
 import me.lesh.chatter.chat.PowerUp
 import me.lesh.chatter.chat.Segment
 import me.lesh.chatter.emotes.FfzEffects
+import me.lesh.chatter.settings.DeletedMessages
 import me.lesh.chatter.settings.SpecialMessage
 
 private const val BADGE_EM = 1.35f
@@ -96,6 +97,9 @@ private const val HIGHLIGHT_ALPHA = 0.2f
  */
 private const val HISTORICAL_ALPHA = 0.5f
 private const val HISTORICAL_ALPHA_LIGHT = 0.65f
+private const val STRUCK_THROUGH_ALPHA = 0.4f
+/** For the other looks of a deleted message, whose gray or missing text already tells it apart. */
+private const val DELETED_ALPHA = 0.65f
 private const val EMOTE_EM = 2.1f
 /** About twice the height of a normal line. */
 private const val LARGE_EMOTE_EM = 3f
@@ -118,9 +122,9 @@ private const val IMAGE_LOADING_HINT_DELAY_MS = 300L
 
 /**
  * How a message was touched; the screen decides what each does. [Thread] is a tap on the reply
- * line.
+ * line; [Allow] and [Deny] are the buttons under a message AutoMod holds.
  */
-enum class MessageGesture { Tap, NameTap, Hold, Thread }
+enum class MessageGesture { Tap, NameTap, Hold, Thread, Allow, Deny }
 
 /**
  * One message. [onGesture] receives taps, holds and name taps; without it the row is display only,
@@ -154,21 +158,25 @@ fun MessageRow(
     // Stable wrapper, so a new callback instance does not rebuild the inline content.
     val currentEmoteClick by rememberUpdatedState(onEmoteClick)
     val emoteClick = remember { { seg: Segment.EmoteSeg -> currentEmoteClick?.invoke(EmoteTap(seg, currentItem.channel)); Unit } }
+    val labels = style.gestureLabels
+    val tapLabel = labels?.tapOn(item, style.deletedMessages)
     val currentBadgeHold by rememberUpdatedState(onBadgeHold)
-    val badgeGestures = remember {
+    val badgeGestures = remember(tapLabel, labels?.hideBadge) {
         BadgeGestures(
             onTap = { currentGesture?.invoke(currentItem, MessageGesture.Tap) },
             onHold = { badge -> currentBadgeHold?.invoke(badge) },
+            tapLabel = tapLabel,
+            holdLabel = labels?.hideBadge,
         )
     }
     val measured = pendingAspects(built)
     val emoteEm = if (style.largeEmotes) LARGE_EMOTE_EM else EMOTE_EM
-    val holdBadges = onBadgeHold != null
-    val inlineContent = remember(built, imageLoader, measured, style.smallEmotes, style.emoteFrameRate, style.largeEmotes, holdBadges, style.haptics) {
+    val heldBadges = badgeGestures.takeIf { onBadgeHold != null }
+    val inlineContent = remember(built, imageLoader, measured, style.smallEmotes, style.emoteFrameRate, style.largeEmotes, heldBadges, style.haptics) {
         built.inline.mapValues { (_, data) ->
             inlineFor(
                 data, imageLoader, emoteClick.takeIf { onEmoteClick != null }, style.smallEmotes, style.emoteFrameRate,
-                emoteEm, style.largeEmotes, badgeGestures.takeIf { holdBadges }, style.haptics,
+                emoteEm, style.largeEmotes, heldBadges, style.haptics,
             )
         }
     }
@@ -176,6 +184,12 @@ fun MessageRow(
 
     val firstMessage = item.isFirstMessage && SpecialMessage.FirstMessage in style.specialMessages
     val background = style.rowBackground(item)
+    val deletedLook = style.deletedMessages.lookOf(item)
+    val hold = item.autoMod
+    // Allowed, it arrives in the chat on its own, so its held copy keeps only the mark.
+    val bodyShown = hold?.state != AutoModHold.State.Allowed
+    // Pictures and posts show as their link until they have loaded.
+    val attachmentStyle = remember(rowStyle, deletedLook) { rowStyle.withLinksFor(deletedLook) }
 
     Column(
         Modifier
@@ -184,6 +198,8 @@ fun MessageRow(
             .then(style.dividerColor?.let { color -> Modifier.drawBehind { drawDivider(color) } } ?: Modifier)
             .then(
                 if (onGesture == null) Modifier else Modifier.combinedClickable(
+                    onClickLabel = tapLabel,
+                    onLongClickLabel = labels?.holdOn(item, style.deletedMessages),
                     onClick = { onGesture(item, MessageGesture.Tap) },
                     onLongClick = { onGesture(item, MessageGesture.Hold) },
                     hapticFeedbackEnabled = style.haptics,
@@ -195,13 +211,33 @@ fun MessageRow(
             // and emotes never overlap, so the result looks the same.
             .graphicsLayer {
                 alpha = when {
-                    item.deleted -> 0.4f
+                    hold?.undecided == false -> DELETED_ALPHA
+                    deletedLook == DeletedMessages.StruckThrough -> STRUCK_THROUGH_ALPHA
                     item.historical -> if (style.dark) HISTORICAL_ALPHA else HISTORICAL_ALPHA_LIGHT
+                    deletedLook != null -> DELETED_ALPHA
                     else -> 1f
                 }
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             },
     ) {
+        hold?.let { AutoModMark(it, style, rowStyle) }
+        item.suspicion?.let { suspicion ->
+            val labelSize = (style.fontSize - 2).sp
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(
+                    ImageVector.vectorResource(R.drawable.ic_visibility),
+                    contentDescription = null,
+                    tint = rowStyle.warning,
+                    modifier = Modifier.size(with(LocalDensity.current) { labelSize.toDp() }),
+                )
+                Text(
+                    text = suspicionMark(suspicion),
+                    color = rowStyle.warning,
+                    fontSize = labelSize,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
         if (firstMessage) {
             val labelSize = (style.fontSize - 2).sp
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -235,7 +271,8 @@ fun MessageRow(
                 fontSize = (style.fontSize - 2).sp,
             )
         }
-        item.reply?.let { reply ->
+        // With the text replaced, only the author is left of it.
+        item.reply?.takeIf { deletedLook != DeletedMessages.TextReplaced }?.let { reply ->
             // The quote is inserted where the string puts it, whatever order a language uses.
             val template = stringResource(R.string.reply_to, style.nameOf(reply.parentLogin, reply.parentDisplayName), QUOTE_MARK)
             val quote = remember(template, item, rowStyle) { buildQuote(template, item.quote, reply.parentBody, rowStyle, item.channel) }
@@ -255,7 +292,7 @@ fun MessageRow(
                 // Its own tap target, so opening the conversation is not the same tap as answering.
                 modifier = if (onGesture == null) Modifier else Modifier
                     .fillMaxWidth()
-                    .clickable { onGesture(item, MessageGesture.Thread) },
+                    .clickable(onClickLabel = labels?.tapOnReplyLine(item, style.deletedMessages)) { onGesture(item, MessageGesture.Thread) },
             )
         }
         val header = item.watchStreak?.let { streams ->
@@ -280,7 +317,7 @@ fun MessageRow(
                 fontWeight = FontWeight.Medium,
             )
         }
-        if (built.text.isNotEmpty()) {
+        if (built.text.isNotEmpty() && bodyShown) {
             val paint = item.paint?.takeIf { style.paints && built.nameRange != null }
             val uriHandler = LocalUriHandler.current
             val textLayout = remember { TextLayoutHolder() }
@@ -298,7 +335,7 @@ fun MessageRow(
                 PaintedLine(built, paint, inlineContent, rowStyle, lineHeight, imageLoader, linkTaps, onTextLayout = { textLayout.result = it })
             }
         }
-        if (built.images.isNotEmpty() || built.gifs.isNotEmpty()) {
+        if ((built.images.isNotEmpty() || built.gifs.isNotEmpty()) && bodyShown) {
             // Side by side while they fit; two pictures in a message usually belong together.
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(IMAGE_GAP),
@@ -306,11 +343,14 @@ fun MessageRow(
                 modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
             ) {
                 val alone = built.images.size + built.gifs.size == 1
-                built.images.forEach { url -> LinkedImage(url, rowStyle, imageLoader, alone) }
-                built.gifs.forEach { gif -> LinkedImage(gif.url, rowStyle, imageLoader, alone, title = gif.title) }
+                built.images.forEach { url -> LinkedImage(url, attachmentStyle, imageLoader, alone) }
+                built.gifs.forEach { gif -> LinkedImage(gif.url, attachmentStyle, imageLoader, alone, title = gif.title) }
             }
         }
-        style.postCard?.let { card -> built.posts.forEach { PostCard(it, card, rowStyle, imageLoader, item.channel, item.sourceRoomId) } }
+        style.postCard?.takeIf { bodyShown }?.let { card -> built.posts.forEach { PostCard(it, card, attachmentStyle, imageLoader, item.channel, item.sourceRoomId) } }
+        if (hold?.open == true && onGesture != null) {
+            AutoModButtons { allow -> onGesture(item, if (allow) MessageGesture.Allow else MessageGesture.Deny) }
+        }
     }
 }
 
@@ -332,6 +372,9 @@ internal fun ChatStyle.rowBackground(item: ChatItem): Color {
         // A rule's own color beats the mention color.
         item.highlight != null -> Color(item.highlight).copy(alpha = HIGHLIGHT_ALPHA)
         item.isMention -> mentionBackground
+        // Above the paid highlights: a mod has to see it whatever else the message is. A message
+        // AutoMod holds takes the same red until someone decided.
+        item.suspicion != null || item.autoMod?.undecided == true -> suspiciousBackground
         item.powerUp == PowerUp.Highlighted && SpecialMessage.Highlighted in specialMessages -> highlightedBackground
         firstMessage -> firstMessageBackground
         // Cheers stand out a little, like subs.
@@ -426,7 +469,7 @@ private fun LinkedImage(url: String, style: ChatStyle, loader: ImageLoader, alon
     }
     if (failed) {
         Text(
-            text = remember(url, title, style.linkColor) { linkText(url, style, title) },
+            text = remember(url, title, style.linkColor, style.linkDecoration) { linkText(url, style, title) },
             fontSize = style.fontSize.sp,
             lineHeight = style.lineHeight,
         )
@@ -473,7 +516,7 @@ private fun LoadingLink(url: String, title: String?, style: ChatStyle, maxWidth:
     ) {
         CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(spinnerSize))
         Text(
-            text = remember(url, title, style.linkColor) { linkText(url, style, title) },
+            text = remember(url, title, style.linkColor, style.linkDecoration) { linkText(url, style, title) },
             fontSize = style.fontSize.sp,
             lineHeight = style.lineHeight,
             maxLines = 1,
@@ -484,13 +527,13 @@ private fun LoadingLink(url: String, title: String?, style: ChatStyle, maxWidth:
 
 /** [url] as a link in the chat, for a picture or post that could not be shown. */
 internal fun linkText(url: String, style: ChatStyle, title: String? = null) = buildAnnotatedString {
-    withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = style.linkColor, textDecoration = TextDecoration.Underline)))) {
+    withLink(LinkAnnotation.Url(url, TextLinkStyles(SpanStyle(color = style.linkColor, textDecoration = style.linkDecoration)))) {
         append(title ?: LinkText.display(url, style.shortLinks))
     }
 }
 
 /** What a badge in a line does when touched; kept stable so the inline content is not rebuilt. */
-private class BadgeGestures(val onTap: () -> Unit, val onHold: (Badge) -> Unit)
+private class BadgeGestures(val onTap: () -> Unit, val onHold: (Badge) -> Unit, val tapLabel: String?, val holdLabel: String?)
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun inlineFor(
@@ -523,6 +566,8 @@ private fun inlineFor(
             imageLoader = loader,
             modifier = Modifier.fillMaxSize().badgeBackground(data.badge.background).then(
                 if (badgeGestures == null) Modifier else Modifier.combinedClickable(
+                    onClickLabel = badgeGestures.tapLabel,
+                    onLongClickLabel = badgeGestures.holdLabel,
                     onClick = badgeGestures.onTap,
                     onLongClick = { badgeGestures.onHold(data.badge) },
                     hapticFeedbackEnabled = haptics,

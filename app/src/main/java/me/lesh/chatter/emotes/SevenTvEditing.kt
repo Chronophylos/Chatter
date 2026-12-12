@@ -80,6 +80,33 @@ private const val ACCEPTED = "ACCEPTED"
 private const val TWITCH = "TWITCH"
 
 /**
+ * The changes to a channel's 7TV emotes the cards and the channel settings make, and the 7TV login
+ * they need; see [SevenTvEditing].
+ */
+interface SevenTvEditor {
+    /** Whether the active account is logged in to 7TV. */
+    val loggedIn: StateFlow<Boolean>
+    suspend fun button(channel: String, sourceRoomId: String?, emoteId: String): EmoteButton
+    suspend fun access(channel: String, emoteId: String, shownName: String, fresh: Boolean): EmoteAccess?
+    suspend fun sets(channel: String, emoteId: String, name: String): List<EmoteSetChoice>?
+    suspend fun activateSet(channel: String, setId: String, account: String?): EmoteEditOutcome
+    suspend fun add(
+        channel: String,
+        sourceRoomId: String?,
+        setId: String?,
+        wasActive: Boolean,
+        emoteId: String,
+        name: String,
+        account: String?,
+    ): EmoteEditOutcome
+    suspend fun rename(channel: String, setId: String, emoteId: String, name: String, newName: String, account: String?): EmoteEditOutcome
+    suspend fun remove(channel: String, setId: String, emoteId: String, name: String, account: String?): EmoteEditOutcome
+    suspend fun startLogin(): SevenTvLoginStart
+    suspend fun finishLogin(start: SevenTvLoginStart, code: String, account: String): Boolean
+    fun logout()
+}
+
+/**
  * Changing a channel's 7TV emotes: adding linked emotes to its active set, renaming, removing and
  * adding emotes from the emote card, and switching the active set from the channel settings. This
  * only shows for the streamer and the channel's editors, which 7TV tells anyone, so nothing about
@@ -94,12 +121,14 @@ class SevenTvEditing(
     private val api: SevenTvApi,
     /** The active Twitch account; null for a guest. */
     private val activeUserId: StateFlow<String?>,
+    /** Checked directly against Twitch's state while saving, before [activeUserId] may have caught up. */
+    private val isActive: (String) -> Boolean,
     /** The Twitch id of a joined channel. */
     private val channelId: (channel: String) -> String?,
     /** The names an emote has in a channel's active set, from the emotes loaded for it; empty if it is not there. */
     private val loadedNames: (channelId: String, emoteId: String) -> List<String>,
     private val scope: CoroutineScope,
-) {
+) : SevenTvEditor {
     private val logins: StateFlow<List<StoredSevenTvLogin>> = store.data
         .map { it[LOGINS_KEY] }
         .distinctUntilChanged()
@@ -107,14 +136,8 @@ class SevenTvEditing(
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Whether the active account is logged in to 7TV. */
-    val loggedIn: StateFlow<Boolean> = combine(logins, activeUserId) { all, me -> me != null && all.any { it.twitchUserId == me } }
+    override val loggedIn: StateFlow<Boolean> = combine(logins, activeUserId) { all, me -> me != null && all.any { it.twitchUserId == me } }
         .stateIn(scope, SharingStarted.Eagerly, false)
-
-    /**
-     * The Twitch accounts [keepOnly] last left; null before it ran. Only used within a change to
-     * [store], which run one after another.
-     */
-    @Volatile private var keptAccounts: Set<String>? = null
 
     private class Known<T>(val value: T, private val until: Long) {
         val fresh get() = SystemClock.elapsedRealtime() < until
@@ -134,7 +157,7 @@ class SevenTvEditing(
     private class RecentChange(val names: List<String>, val loadedBefore: List<String>, val until: Long)
 
     /** [sourceRoomId]: the Shared Chat partner a message was written in, whose emotes it is about. */
-    suspend fun button(channel: String, sourceRoomId: String?, emoteId: String): EmoteButton {
+    override suspend fun button(channel: String, sourceRoomId: String?, emoteId: String): EmoteButton {
         val roomId = sourceRoomId ?: channelId(channel) ?: return EmoteButton.Hidden
         return when {
             editableSet(roomId) == null -> EmoteButton.Hidden
@@ -149,7 +172,7 @@ class SevenTvEditing(
      * rename, so the name comes from the set as it is now. [fresh] asks 7TV again rather than
      * trusting the cache, for a card just opened: the channel may have switched sets since.
      */
-    suspend fun access(channel: String, emoteId: String, shownName: String, fresh: Boolean): EmoteAccess? {
+    override suspend fun access(channel: String, emoteId: String, shownName: String, fresh: Boolean): EmoteAccess? {
         val roomId = channelId(channel) ?: return null
         val activeSet = editableSet(roomId, fresh) ?: return null
         val names = currentNames(roomId, emoteId)
@@ -183,7 +206,7 @@ class SevenTvEditing(
      * emote [emoteId]. [name] is what it is called in the active set, which 7TV searches by, so a
      * set holding it under another name shows it missing. Null if 7TV could not be asked.
      */
-    suspend fun sets(channel: String, emoteId: String, name: String): List<EmoteSetChoice>? {
+    override suspend fun sets(channel: String, emoteId: String, name: String): List<EmoteSetChoice>? {
         val roomId = channelId(channel) ?: return null
         return try {
             val active = refreshChannel(roomId)?.style?.activeEmoteSetId ?: return null
@@ -229,7 +252,7 @@ class SevenTvEditing(
      * Makes [setId] the active emote set of [channel]. [account]: the Twitch account it was chosen
      * for, as for [add].
      */
-    suspend fun activateSet(channel: String, setId: String, account: String?): EmoteEditOutcome =
+    override suspend fun activateSet(channel: String, setId: String, account: String?): EmoteEditOutcome =
         edit(channel, null, setId, mustBeActive = false, account, "switch the emote set") { token, _, owner, set, active ->
             if (active) SevenTvEditResult.Done else api.activateSet(token, owner.id, set)
         }
@@ -240,7 +263,7 @@ class SevenTvEditing(
      * was picked as the active set, so it must still be. [account]: the Twitch account the tap was
      * for; if another one is active by now, nothing is changed. The same goes for [rename] and [remove].
      */
-    suspend fun add(
+    override suspend fun add(
         channel: String,
         sourceRoomId: String?,
         setId: String?,
@@ -259,7 +282,7 @@ class SevenTvEditing(
      * Renames the emote [emoteId] from [name] to [newName] in [setId], the channel's active set when
      * the card asked; if the channel switched sets since, nothing is renamed. The same goes for [remove].
      */
-    suspend fun rename(channel: String, setId: String, emoteId: String, name: String, newName: String, account: String?): EmoteEditOutcome =
+    override suspend fun rename(channel: String, setId: String, emoteId: String, name: String, newName: String, account: String?): EmoteEditOutcome =
         edit(channel, null, setId, mustBeActive = true, account, "rename an emote") { token, roomId, _, set, _ ->
             api.renameEmote(token, set, emoteId, name, newName).also {
                 if (it == SevenTvEditResult.Done) noteChange(roomId, emoteId, currentNames(roomId, emoteId) - name + newName)
@@ -267,7 +290,7 @@ class SevenTvEditing(
         }
 
     /** Takes the emote [emoteId], called [name] there, out of [setId], the channel's active set when the card asked. */
-    suspend fun remove(channel: String, setId: String, emoteId: String, name: String, account: String?): EmoteEditOutcome =
+    override suspend fun remove(channel: String, setId: String, emoteId: String, name: String, account: String?): EmoteEditOutcome =
         edit(channel, null, setId, mustBeActive = true, account, "remove an emote") { token, roomId, _, set, _ ->
             api.removeEmote(token, set, emoteId, name).also {
                 if (it == SevenTvEditResult.Done) noteChange(roomId, emoteId, currentNames(roomId, emoteId) - name)
@@ -334,7 +357,7 @@ class SevenTvEditing(
         }
     }
 
-    suspend fun startLogin(): SevenTvLoginStart = api.startLogin()
+    override suspend fun startLogin(): SevenTvLoginStart = api.startLogin()
 
     /**
      * Finishes the login [start] began for the Twitch account [account] with the [code] from 7TV's
@@ -342,7 +365,7 @@ class SevenTvEditing(
      * [account] is no longer the active one: it may have been removed meanwhile, and its login must
      * not come back.
      */
-    suspend fun finishLogin(start: SevenTvLoginStart, code: String, account: String): Boolean {
+    override suspend fun finishLogin(start: SevenTvLoginStart, code: String, account: String): Boolean {
         if (activeUserId.value != account) return false
         var unused: String? = null
         return try {
@@ -360,8 +383,8 @@ class SevenTvEditing(
             withContext(NonCancellable) {
                 var stored = false
                 update { all ->
-                    // Checked inside the change, so [keepOnly] cannot come in between and miss it.
-                    stored = activeUserId.value == account && keptAccounts?.contains(account) != false
+                    // Checked inside the change, so [forget] cannot come in between and miss it.
+                    stored = isActive(account)
                     if (stored) all.filter { it.twitchUserId != account } + StoredSevenTvLogin(account, me.id, encrypted) else all
                 }
                 if (stored) unused = null
@@ -381,7 +404,7 @@ class SevenTvEditing(
     }
 
     /** Logs the active account out of 7TV, at 7TV too where it can be reached. */
-    fun logout() {
+    override fun logout() {
         val twitchUserId = activeUserId.value ?: return
         val login = logins.value.firstOrNull { it.twitchUserId == twitchUserId } ?: return
         scope.launch {
@@ -392,12 +415,11 @@ class SevenTvEditing(
     }
 
     /** Logs out of 7TV, like [logout], for the Twitch accounts no longer on the phone. */
-    suspend fun keepOnly(twitchUserIds: Collection<String>) {
+    suspend fun forget(twitchUserIds: Collection<String>) {
         var gone = emptyList<StoredSevenTvLogin>()
         // From the store itself: [logins] may not have read it yet, right after the start.
         update { all ->
-            keptAccounts = twitchUserIds.toSet()
-            all.filter { it.twitchUserId in twitchUserIds }.also { gone = all - it }
+            all.filter { it.twitchUserId !in twitchUserIds }.also { gone = all - it }
         }
         gone.forEach { scope.launch { endSession(it) } }
     }

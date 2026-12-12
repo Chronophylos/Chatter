@@ -26,11 +26,52 @@
     <string name="reconnect_loading_history">Loading missed messages…</string>
     <string name="chat_cleared">Chat has been cleared by a moderator.</string>
     <string name="chat_not_confirmed">Twitch did not confirm your message. It may not have arrived.</string>
+    <string name="chat_messages_missing">Some messages are missing here.</string>
+    <string name="chat_messages_maybe_missing">Some messages may be missing here.</string>
     <plurals name="chat_timeout">
         <item quantity="one">%1$s has been timed out for %2$d second.</item>
         <item quantity="other">%1$s has been timed out for %2$d seconds.</item>
     </plurals>
     <string name="chat_ban">%1$s has been banned.</string>
+    <string name="channel_new_title">New title: %1$s</string>
+    <string name="channel_new_category">New category: %1$s</string>
+    <string name="own_held_allowed">A mod let your held message into the chat.</string>
+    <string name="own_held_denied">A mod turned down your held message. Nobody else saw it.</string>
+    <string name="mod_ban">%1$s banned %2$s.</string>
+    <plurals name="mod_timeout">
+        <item quantity="one">%1$s timed out %2$s for %3$d second.</item>
+        <item quantity="other">%1$s timed out %2$s for %3$d seconds.</item>
+    </plurals>
+    <string name="mod_reason">%1$s Reason: %2$s</string>
+    <string name="mod_unban">%1$s unbanned %2$s.</string>
+    <string name="mod_untimeout">%1$s ended the timeout of %2$s.</string>
+    <string name="mod_clear">%1$s cleared the chat.</string>
+    <string name="mod_warn">%1$s warned %2$s.</string>
+    <plurals name="mod_slow_on">
+        <item quantity="one">%1$s turned on slow mode: %2$d second.</item>
+        <item quantity="other">%1$s turned on slow mode: %2$d seconds.</item>
+    </plurals>
+    <string name="mod_slow_off">%1$s turned off slow mode.</string>
+    <string name="mod_followers_on">%1$s made the chat followers only.</string>
+    <plurals name="mod_followers_on_time">
+        <item quantity="one">%1$s made the chat followers only: following for %2$d minute.</item>
+        <item quantity="other">%1$s made the chat followers only: following for %2$d minutes.</item>
+    </plurals>
+    <string name="mod_followers_off">%1$s opened the chat to everyone, not just followers.</string>
+    <string name="mod_subs_on">%1$s made the chat subs only.</string>
+    <string name="mod_subs_off">%1$s opened the chat to everyone, not just subs.</string>
+    <string name="mod_emotes_on">%1$s made the chat emotes only.</string>
+    <string name="mod_emotes_off">%1$s allowed text again, not just emotes.</string>
+    <string name="mod_unique_on">%1$s turned on unique chat.</string>
+    <string name="mod_unique_off">%1$s turned off unique chat.</string>
+    <string name="mod_mod">%1$s made %2$s a moderator.</string>
+    <string name="mod_unmod">%1$s removed %2$s as moderator.</string>
+    <string name="mod_vip">%1$s made %2$s a VIP.</string>
+    <string name="mod_unvip">%1$s removed %2$s as VIP.</string>
+    <string name="mod_raid">%1$s started a raid to %2$s.</string>
+    <string name="mod_unraid">%1$s cancelled the raid to %2$s.</string>
+    <string name="mod_unban_request_approved">%1$s accepted the unban request of %2$s.</string>
+    <string name="mod_unban_request_denied">%1$s turned down the unban request of %2$s.</string>
     <string name="chat_history_loading">Loading recent messages…</string>
     <string name="chat_history_failed">Recent messages could not be loaded</string>
 
@@ -85,6 +126,8 @@
         <item quantity="other">Slow mode: %d seconds until the next message</item>
     </plurals>
     <string name="send">Send</string>
+    <string name="send_once_connected">Send once connected</string>
+    <string name="send_waiting_for_connection">Waiting for the connection to send</string>
     <string name="recently_sent">Recently sent</string>
     <string name="recently_sent_none">Nothing sent here yet</string>
     <string name="chat_modes">Moderation</string>
@@ -101,6 +144,7 @@
     <string name="reply_card_collapse">Show less</string>
     <string name="replying_to">Replying to @%1$s: %2$s</string>
     <string name="thread_title">Conversation</string>
+    <string name="thread_open">Open conversation</string>
     <string name="thread_follow">Follow</string>
     <string name="thread_unfollow">Unfollow</string>
     <string name="cancel">Cancel</string>
@@ -140,6 +184,10 @@
     <string name="emotes_reloaded_without">Emotes reloaded, but no answer from %1$s</string>
     <string name="page_removed">%1$s removed</string>
     <string name="undo">Undo</string>
+    <string name="card_banned">%1$s banned</string>
+    <string name="card_timed_out">%1$s timed out</string>
+    <string name="undo_ban_failed">%1$s is still banned</string>
+    <string name="undo_timeout_failed">%1$s is still timed out</string>
     <string name="rename_channel">Rename</string>
     <string name="rename_channel_hint">Give the channel a nickname</string>
     <string name="channel_settings_stream">Stream</string>
@@ -198,6 +246,7 @@
     <string name="channel_name">Channel name</string>
     <string name="add_channel_none_found">Nothing found. Add takes the name anyway.</string>
     <string name="add_channel_named">Add %1$s</string>
+    <string name="add_channel_moderated">Mod</string>
     <string name="live">LIVE</string>
     <string name="add">Add</string>
     <string name="combine_channels">Combine channels</string>
@@ -219,6 +268,8 @@
     <string name="login_missing_client_id">No Twitch Client ID configured. Add twitch.clientId to local.properties and rebuild the app.</string>
     <string name="login_button">Log in with Twitch</string>
     <string name="login_session_expired">Your Twitch login has run out. Please log in again.</string>
+    <string name="login_ended_title">The login of %1$s has ended</string>
+    <string name="login_ended_text">You now chat as %1$s. Log in again to get the other account and its whispers back.</string>
     <string name="login_failed">Login failed: %1$s</string>
     <string name="login_guest">Continue without logging in</string>
     <string name="login_token_title">Log in with a token</string>
@@ -285,6 +336,7 @@
     <string name="logout">Log out</string>
 
     <!-- Errors -->
+    <string name="error_not_saved">Chatter can\'t save changes. Is the phone\'s storage full?</string>
     <string name="error_not_connected">Not connected to chat.</string>
     <plurals name="service_unreachable">
         <item quantity="one">%1$s cannot be reached</item>
@@ -312,6 +364,25 @@
     <string name="bot_hint_collapse">Show less</string>
     <string name="bot_hint_show">Show the hint</string>
     <string name="bot_hint_hide">Pull the hint down</string>
+    <string name="automod_holds">AutoMod holds this back: %1$s</string>
+    <string name="automod_allowed_by">Allowed by %1$s</string>
+    <string name="automod_allowed">Allowed</string>
+    <string name="automod_denied_by">Denied by %1$s</string>
+    <string name="automod_denied">Denied</string>
+    <string name="automod_expired">No longer open</string>
+    <string name="automod_allow">Allow</string>
+    <string name="automod_deny">Deny</string>
+    <string name="automod_blocked_term">Blocked term</string>
+    <string name="automod_reason_level">%1$s, level %2$d</string>
+    <string name="automod_aggression">Aggression</string>
+    <string name="automod_bullying">Bullying</string>
+    <string name="automod_disability">Disability</string>
+    <string name="automod_sexuality">Sexuality or gender</string>
+    <string name="automod_misogyny">Misogyny</string>
+    <string name="automod_race">Race, ethnicity or religion</string>
+    <string name="automod_sex_terms">Sexual words</string>
+    <string name="automod_swearing">Swearing</string>
+    <string name="automod_smart_detection">Smart detection</string>
     <string name="settings_appearance">Appearance</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
@@ -338,11 +409,82 @@
     <string name="cmd_raid">Raid to %1$s started.</string>
     <string name="cmd_unraid">Raid cancelled.</string>
     <string name="cmd_color">Name color changed to %1$s.</string>
+    <string name="cmd_warned">%1$s has been warned.</string>
+    <string name="cmd_monitored">%1$s is now monitored.</string>
+    <string name="cmd_restricted">%1$s is now restricted.</string>
+    <string name="cmd_unmonitored">%1$s is no longer monitored.</string>
+    <string name="cmd_unrestricted">%1$s is no longer restricted.</string>
+    <string name="cmd_shield_on">Shield Mode is on.</string>
+    <string name="cmd_shield_off">Shield Mode is off.</string>
+    <string name="cmd_mods">Mods of your channel: %1$s</string>
+    <string name="cmd_no_mods">Your channel has no mods.</string>
+    <string name="cmd_vips">VIPs of your channel: %1$s</string>
+    <string name="cmd_no_vips">Your channel has no VIPs.</string>
+    <plurals name="cmd_commercial">
+        <item quantity="one">Ad break of %d second started.</item>
+        <item quantity="other">Ad break of %d seconds started.</item>
+    </plurals>
+    <plurals name="cmd_commercial_next">
+        <item quantity="one">The next one is possible in %d minute.</item>
+        <item quantity="other">The next one is possible in %d minutes.</item>
+    </plurals>
+    <string name="cmd_clipped">Clip made, ready in a few seconds:</string>
+    <string name="cmd_marker_at">Marker set at %1$s.</string>
+    <string name="cmd_marker_set">Marker set.</string>
+    <string name="cmd_blocked">%1$s is blocked.</string>
+    <string name="cmd_unblocked">%1$s is no longer blocked.</string>
     <string name="cmd_error_scope">Chatter is not allowed to do this yet. Log in again under Settings → Account to allow it.</string>
     <string name="cmd_error_permission">Not allowed: %1$s</string>
     <string name="cmd_error_generic">Command failed: %1$s</string>
     <string name="cmd_error_no_user">User %1$s not found</string>
     <string name="cmd_error_no_channel">The channel is not ready yet. Try again in a moment.</string>
+    <string name="cmd_error_own_channel">Twitch shows this list only in your own channel.</string>
+    <string name="cmd_error_no_clip">Twitch made no clip</string>
+    <!-- Under each of Twitch's commands in the suggestions and the hint: what it does -->
+    <string name="cmd_about_me">Write as an action, e.g. /me waves</string>
+    <string name="cmd_about_whisper">Send someone a whisper</string>
+    <string name="cmd_about_ban">Ban someone from the chat</string>
+    <string name="cmd_about_unban">Lift someone\'s ban</string>
+    <string name="cmd_about_timeout">Keep someone from writing for a while</string>
+    <string name="cmd_about_untimeout">End someone\'s timeout</string>
+    <string name="cmd_about_warn">Warn someone with a reason</string>
+    <string name="cmd_about_monitor">Flag someone\'s messages for the mods</string>
+    <string name="cmd_about_unmonitor">Stop monitoring someone</string>
+    <string name="cmd_about_restrict">Show someone\'s messages to mods only</string>
+    <string name="cmd_about_unrestrict">Stop restricting someone</string>
+    <string name="cmd_about_clear">Clear the chat for everyone</string>
+    <string name="cmd_about_slow">Make chatters wait between messages</string>
+    <string name="cmd_about_slowoff">Turn off slow mode</string>
+    <string name="cmd_about_followers">Let only followers write</string>
+    <string name="cmd_about_followersoff">Turn off followers only</string>
+    <string name="cmd_about_subscribers">Let only subs write</string>
+    <string name="cmd_about_subscribersoff">Turn off subs only</string>
+    <string name="cmd_about_emoteonly">Allow only emotes</string>
+    <string name="cmd_about_emoteonlyoff">Turn off emotes only</string>
+    <string name="cmd_about_uniquechat">Refuse repeated messages</string>
+    <string name="cmd_about_uniquechatoff">Turn off unique chat</string>
+    <string name="cmd_about_shield">Turn on Shield Mode against hate raids</string>
+    <string name="cmd_about_shieldoff">Turn off Shield Mode</string>
+    <string name="cmd_about_announce">Send an announcement</string>
+    <string name="cmd_about_announceblue">Send an announcement in blue</string>
+    <string name="cmd_about_announcegreen">Send an announcement in green</string>
+    <string name="cmd_about_announceorange">Send an announcement in orange</string>
+    <string name="cmd_about_announcepurple">Send an announcement in purple</string>
+    <string name="cmd_about_shoutout">Point chatters to another streamer</string>
+    <string name="cmd_about_mod">Make someone a mod</string>
+    <string name="cmd_about_unmod">Remove someone as a mod</string>
+    <string name="cmd_about_vip">Make someone a VIP</string>
+    <string name="cmd_about_unvip">Remove someone as a VIP</string>
+    <string name="cmd_about_mods">List your channel\'s mods</string>
+    <string name="cmd_about_vips">List your channel\'s VIPs</string>
+    <string name="cmd_about_raid">Send your viewers to another channel</string>
+    <string name="cmd_about_unraid">Cancel the raid</string>
+    <string name="cmd_about_commercial">Start an ad break</string>
+    <string name="cmd_about_color">Change your name color</string>
+    <string name="cmd_about_clip">Clip the last 30 seconds of the stream</string>
+    <string name="cmd_about_marker">Mark this moment in the stream</string>
+    <string name="cmd_about_block">Block someone on all of Twitch</string>
+    <string name="cmd_about_unblock">Unblock someone</string>
 
     <!-- User card -->
     <string name="user_no_messages">No messages yet</string>
@@ -358,6 +500,49 @@
     <string name="timeout_short_10m">10 min</string>
     <string name="timeout_short_1h">1 h</string>
     <string name="timeout_short_1d">1 day</string>
+    <string name="user_card_delete">Delete</string>
+    <string name="user_card_timed_out">Timed out, %1$s left</string>
+    <string name="user_card_banned">Banned</string>
+    <string name="user_card_lift_timeout">End timeout</string>
+    <string name="user_card_unban">Unban</string>
+    <string name="timeout_custom">Own length</string>
+    <string name="ban_with_reason">Ban with a reason</string>
+    <string name="low_trust_title">Monitoring</string>
+    <string name="low_trust_off">Off</string>
+    <string name="low_trust_monitor">Monitor</string>
+    <string name="low_trust_restrict">Restrict</string>
+    <string name="low_trust_monitor_hint">Mods see a mark on their messages.</string>
+    <string name="low_trust_restrict_hint">Only mods see their messages.</string>
+    <string name="timeout_sheet_title">Time out %1$s</string>
+    <string name="timeout_length_label">Length</string>
+    <string name="timeout_length_hint">e.g. 30 (minutes), 2h or 3d. Up to 2 weeks</string>
+    <string name="timeout_length_invalid">Write it like 30, 2h or 3d</string>
+    <string name="timeout_length_too_long">At most 2 weeks</string>
+    <string name="timeout_confirm">Time out for %1$s</string>
+    <string name="ban_sheet_title">Ban %1$s</string>
+    <string name="ban_sheet_text">The ban lasts until you lift it.</string>
+    <string name="mod_reason_label">Reason (optional)</string>
+    <string name="mod_reason_hint">e.g. Spam. %1$s sees the reason.</string>
+    <plurals name="timeout_length_seconds">
+        <item quantity="one">%d s</item>
+        <item quantity="other">%d s</item>
+    </plurals>
+    <plurals name="timeout_length_minutes">
+        <item quantity="one">%d min</item>
+        <item quantity="other">%d min</item>
+    </plurals>
+    <plurals name="timeout_length_hours">
+        <item quantity="one">%d h</item>
+        <item quantity="other">%d h</item>
+    </plurals>
+    <plurals name="timeout_length_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <plurals name="timeout_length_weeks">
+        <item quantity="one">%d week</item>
+        <item quantity="other">%d weeks</item>
+    </plurals>
 
     <!-- Settings pages -->
     <string name="settings_appearance_summary">Theme, colors, text size</string>
@@ -420,8 +605,14 @@
     <string name="settings_provider_seventv">7TV</string>
     <string name="settings_provider_bttv">BetterTTV</string>
     <string name="settings_provider_ffz">FrankerFaceZ</string>
-    <string name="settings_show_deleted">Show deleted messages</string>
-    <string name="settings_show_deleted_hint">Struck through instead of hidden</string>
+    <string name="settings_deleted_messages">Deleted messages</string>
+    <string name="deleted_messages_struck_through">Struck through</string>
+    <string name="deleted_messages_grayed_out">Grayed out</string>
+    <string name="deleted_messages_text_replaced">Only “Message deleted”</string>
+    <string name="deleted_messages_hidden">Hidden</string>
+    <string name="message_deleted">Message deleted</string>
+    <string name="message_deleted_by">Message deleted by %1$s</string>
+    <string name="message_deleted_by_note">(deleted by %1$s)</string>
     <string name="settings_user_card_attachments">Show media</string>
     <string name="settings_user_card_attachments_hint">Pictures, GIFs and link previews in the recent messages</string>
     <string name="settings_links_in_app">Open links in Chatter</string>
@@ -697,6 +888,10 @@
     <string name="account_active">Chatting with this account</string>
     <string name="account_switch_to">Chat as %1$s</string>
     <string name="account_add_short">Add</string>
+    <string name="account_ended_text">This login has ended. Log in again to see its mentions and whispers.</string>
+    <string name="account_remove">Remove</string>
+    <string name="account_remove_title">Remove %1$s?</string>
+    <string name="account_remove_text">This deletes the account\'s mentions, whispers and 7TV login from your phone.</string>
     <string name="account_logout_title">Log %1$s out?</string>
     <string name="account_logout_text">Chatter removes this account and its own access to it on Twitch. You carry on with your other account.</string>
     <string name="account_logout_last_text">Chatter removes this account and its own access to it on Twitch. Log in again to write in chat.</string>
@@ -886,6 +1081,15 @@
     <string name="name_colors_rgb_loop">RGB Loop</string>
 
     <string name="first_message">First message</string>
+    <string name="suspicion_monitored">Monitored</string>
+    <string name="suspicion_restricted">Restricted</string>
+    <string name="suspicion_likely_evader">Likely ban evader</string>
+    <string name="suspicion_possible_evader">Possible ban evader</string>
+    <string name="suspicion_by_mod">Set by a mod</string>
+    <plurals name="suspicion_shared_bans">
+        <item quantity="one">Banned in %d channel that shares bans</item>
+        <item quantity="other">Banned in %d channels that share bans</item>
+    </plurals>
     <string name="reward_redeemed">Redeemed a reward</string>
     <string name="reward_redeemed_named">Redeemed %1$s</string>
     <string name="message_effect">Sent with an effect</string>
@@ -1240,6 +1444,7 @@
     <string name="notif_channel_problems">Problems</string>
     <string name="notif_not_listening">Disconnected from Twitch</string>
     <string name="notif_not_listening_service">Open Chatter to get mentions again.</string>
+    <string name="notif_login_ended">You now chat as %1$s. Open Chatter to log in again.</string>
     <string name="notif_not_listening_login">Your login has run out. Please log in again.</string>
     <string name="whisper_sent">Whisper sent to %1$s</string>
     <string name="whisper_reply_title">Whisper to %1$s</string>

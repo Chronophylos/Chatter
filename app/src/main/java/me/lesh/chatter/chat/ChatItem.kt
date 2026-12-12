@@ -186,9 +186,13 @@ data class ChatItem(
     val highlight: Int? = null,
     /** Twitch's `first-msg`: the user's first message in this channel ever. */
     val isFirstMessage: Boolean = false,
+    /** Why the sender is flagged, where the user moderates; see [SuspiciousChatters]. */
+    val suspicion: Suspicion? = null,
     val isOwn: Boolean = false,
     val reply: ReplyInfo? = null,
     val deleted: Boolean = false,
+    /** The display name of the mod who deleted it, where EventSub said so; see [ModLog]. */
+    val deletedBy: String? = null,
     val historical: Boolean = false,
     /**
      * Every other message in a channel, fixed when added. Stored on the item so the pattern does
@@ -209,8 +213,10 @@ data class ChatItem(
     val rewardId: String? = null,
     /** Streams in a row of a watch streak notice; Twitch's own text is English only. */
     val watchStreak: Int? = null,
+    /** Set on a message AutoMod holds back, shown to the mods deciding on it; see [AutoModHolds]. */
+    val autoMod: AutoModHold? = null,
 ) {
-    val canReply: Boolean get() = kind == MessageKind.Chat || kind == MessageKind.Action
+    val canReply: Boolean get() = (kind == MessageKind.Chat || kind == MessageKind.Action) && autoMod == null
 
     val segments: List<Segment> get() = body.segments
     val badges: List<Badge> get() = body.badges

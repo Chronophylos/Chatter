@@ -152,8 +152,30 @@ class MessageBuffers(
         markDirty(item.channel)
     }
 
-    /** Merges fetched history into a channel: what is new, in the order it was written. */
-    /** Returns the messages that were not in the channel yet. */
+    /**
+     * When the newest message in [channel] was written. Chatter's own lines and the user's messages
+     * Twitch has not confirmed do not count: they also come while the connection is dead.
+     */
+    fun newestWritten(channel: String): Long? = buffers[channel]?.lastOrNull(::isFromTwitch)?.timestamp
+
+    /** Whether a message in [channel] was written at [time] or before. */
+    fun hasWrittenBefore(channel: String, time: Long): Boolean =
+        buffers[channel]?.any { it.timestamp <= time && isFromTwitch(it) } == true
+
+    private fun isFromTwitch(item: ChatItem) =
+        item.kind != MessageKind.Notice && item.autoMod == null && !item.id.startsWith(MessageBuilder.OWN_ID_PREFIX)
+
+    /** What of [items] never was in [channel]. What is older than all it holds was there and got trimmed. */
+    fun neverIn(channel: String, items: List<ChatItem>): List<ChatItem> {
+        val oldest = buffers[channel]?.firstOrNull(::isFromTwitch)?.timestamp ?: return items
+        val known = ids[channel].orEmpty()
+        return items.filter { it.timestamp >= oldest && it.id !in known }
+    }
+
+    /**
+     * Merges fetched history into a channel: what is new, in the order it was written. Returns the
+     * messages that were not in the channel yet.
+     */
     fun merge(channel: String, items: List<ChatItem>): List<ChatItem> {
         val buffer = buffers[channel] ?: return emptyList()
         val known = ids.getOrPut(channel) { HashSet() }
@@ -263,14 +285,30 @@ class MessageBuffers(
         }
     }
 
-    /** Strikes through messages a moderator deleted. */
-    fun markDeleted(channel: String, predicate: (ChatItem) -> Boolean) {
+    /** The newest message in [channel] that [predicate] accepts. On the worker, unlike [find]. */
+    fun findLast(channel: String, predicate: (ChatItem) -> Boolean): ChatItem? = buffers[channel]?.lastOrNull(predicate)
+
+    /**
+     * Replaces the message added under [id], e.g. a line that has more to say now. False if [channel]
+     * has no such message.
+     */
+    fun update(channel: String, id: String, transform: (ChatItem) -> ChatItem): Boolean {
+        val buffer = buffers[channel] ?: return false
+        val index = buffer.indexOfLast { it.id == id }
+        if (index < 0) return false
+        buffer[index] = transform(buffer[index])
+        reshape(channel)
+        return true
+    }
+
+    /** Strikes through messages a moderator deleted; [deletedBy] is the mod, if known. */
+    fun markDeleted(channel: String, deletedBy: String? = null, predicate: (ChatItem) -> Boolean) {
         val buffer = buffers[channel] ?: return
         var changed = false
         for (i in buffer.indices) {
             val item = buffer[i]
             if (!item.deleted && predicate(item)) {
-                buffer[i] = item.copy(deleted = true)
+                buffer[i] = item.copy(deleted = true, deletedBy = deletedBy)
                 changed = true
             }
         }
@@ -551,8 +589,7 @@ class MessageBuffers(
     private fun publishSnapshot(channel: String, flow: MutableStateFlow<List<ChatItem>>, items: List<ChatItem>) {
         preparationJobs.remove(channel)?.cancel()
         items.takeLast(INITIAL_PREPARATION_COUNT).forEach { it.body.prepare() }
-        publishPrepared(flow, items)
-        if (items.all { it.body.isPrepared }) return
+        if (publishPrepared(flow, items)) return
         preparationJobs[channel] = scope.launch(worker) {
             var remaining = PREPARATION_CHUNK_SIZE
             for (i in items.lastIndex downTo 0) {
@@ -572,7 +609,14 @@ class MessageBuffers(
         }
     }
 
-    private fun publishPrepared(flow: MutableStateFlow<List<ChatItem>>, items: List<ChatItem>) {
+    /** True when every body was built, so [items] itself went out. */
+    private fun publishPrepared(flow: MutableStateFlow<List<ChatItem>>, items: List<ChatItem>): Boolean {
+        // The usual case, up to ten times a second. Nothing changes a snapshot once it is taken, so it
+        // can go out without a copy.
+        if (items.all { it.body.isPrepared }) {
+            flow.value = items
+            return true
+        }
         // Keep an already displayed body until its replacement is ready, preserving scroll anchors.
         val previous = flow.value.associateBy { it.id }
         flow.value = items.mapNotNull { item ->
@@ -581,6 +625,7 @@ class MessageBuffers(
                 else -> previous[item.id]?.let { item.copy(body = it.body) }
             }
         }
+        return false
     }
 
     private fun publishUnread() {

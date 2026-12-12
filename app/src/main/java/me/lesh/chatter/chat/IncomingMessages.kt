@@ -58,6 +58,13 @@ class IncomingMessages(
     /** Twitch took a message of the user's, with the Twitch ids of the account it went out as and of the channel. */
     private val onWrote: (userId: String, channelId: String) -> Unit = { _, _ -> },
     private val threads: FollowedThreads = FollowedThreads(),
+    /** Where the user moderates, timeouts, bans, clears and deletions go through it; see [ModLog]. */
+    private val modLog: ModLog? = null,
+    /** Puts the marks EventSub sent ahead onto the messages; see [SuspiciousChatters]. */
+    private val suspicious: SuspiciousChatters? = null,
+    /** Where the user moderates, who was timed out or banned; see [PenalizedChatters]. */
+    private val penalized: PenalizedChatters? = null,
+    private val moderates: (channel: String) -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /**
@@ -111,7 +118,7 @@ class IncomingMessages(
 
     /** A message the user just sent, shown under a temporary id until Twitch confirms it. */
     fun sent(item: ChatItem) {
-        item.reply?.let { threads.wroteIn(it.threadId) }
+        item.reply?.let { threads.wroteIn(it.threadId, by = item.login?.let(accountOf)) }
         buffers.add(item)
         unconfirmed.getOrPut(item.channel) { ArrayDeque() }.addLast(Pending(item, now()))
     }
@@ -182,7 +189,10 @@ class IncomingMessages(
             }
             "CLEARCHAT" -> if (channel != null) onClearChat(channel, msg)
             "CLEARMSG" -> if (channel != null) {
-                msg.tag("target-msg-id")?.let { id -> buffers.markDeleted(channel) { it.id == id } }
+                msg.tag("target-msg-id")?.let { id ->
+                    modLog?.takeIf { moderates(channel) }?.deletedFromIrc(channel, id)
+                        ?: buffers.markDeleted(channel) { it.id == id }
+                }
             }
             "ROOMSTATE" -> if (channel != null) {
                 // The first time a channel reports its id, its emotes can be fetched.
@@ -218,32 +228,53 @@ class IncomingMessages(
         built.sourceRoomId?.let { partner ->
             sharedChats.unknown(listOf(partner)).takeIf { it.isNotEmpty() }?.let(onPartnersFound)
         }
+        // A partner's message says nothing about this channel's bans.
+        if (built.sourceRoomId == null) built.login?.let { penalized?.lifted(channel, it) }
         if (current.hides(built)) return
         built.rewardId?.let { onReward(it, rooms.id(channel)) }
-        val item = rules.apply(built)?.let(::followThread) ?: return
+        val marked = suspicious?.marked(built) ?: built
+        val item = rules.apply(marked)?.let { followThread(it, self) } ?: return
         rememberChatter(channel, item)
         buffers.add(item)
         // Live messages only; the history was received long ago.
         if (!item.isOwn) stats.countReceived(channel)
         val watched = windows.isWatching(channel)
         if (!item.isOwn && !watched) buffers.countUnread(channel)
-        if (item.isMention && firstSighting(item)) {
-            stats.countMention(item.login?.let { TalkedTo(it.lowercase(), item.displayName ?: it) })
-            onMention(item, watched, accountOf(self))
-        }
+        if (item.isMention) reportMention(item, watched, self)
+    }
+
+    /**
+     * Merges history into [channel] and returns what was not there yet. What was written from
+     * [missedFrom] on counts like a live message: it can mention the user or belong to a followed
+     * thread. Null for history that is simply old. [self] is the login the mentions were matched for.
+     */
+    fun addHistory(channel: String, items: List<ChatItem>, missedFrom: Long?, self: String): List<ChatItem> {
+        if (missedFrom == null) return buffers.merge(channel, items)
+        val fresh = buffers.merge(channel, items.map { if (it.timestamp >= missedFrom) followThread(it, self) else it })
+        val watched = windows.isWatching(channel)
+        fresh.forEach { if (it.isMention && !it.deleted && it.timestamp >= missedFrom) reportMention(it, watched, self) }
+        return fresh
+    }
+
+    private fun reportMention(item: ChatItem, watched: Boolean, self: String) {
+        if (!firstSighting(item)) return
+        stats.countMention(item.login?.let { TalkedTo(it.lowercase(), item.displayName ?: it) })
+        onMention(item, watched, accountOf(self))
     }
 
     /**
      * Follows a thread the user takes part in, and makes a reply in a followed thread a mention.
-     * Twitch only marks the user in a reply that answers them directly.
+     * Twitch only marks the user in a reply that answers them directly. [self] is the login [item]
+     * was built for: after an account switch, that one's threads are gone and it follows no more.
      */
-    private fun followThread(item: ChatItem): ChatItem {
+    private fun followThread(item: ChatItem, self: String): ChatItem {
         val reply = item.reply ?: return item
-        if (item.isOwn || reply.parentLogin.equals(selfLogin(), ignoreCase = true)) {
-            threads.wroteIn(reply.threadId)
+        val account = accountOf(self)
+        if (item.isOwn || reply.parentLogin.equals(self, ignoreCase = true)) {
+            threads.wroteIn(reply.threadId, account)
             return item
         }
-        return if (threads.replied(reply.threadId) && !item.isMention) item.copy(isMention = true) else item
+        return if (threads.replied(reply.threadId, account) && !item.isMention) item.copy(isMention = true) else item
     }
 
     /** False for a Shared Chat message already reported through another channel of the session. */
@@ -267,8 +298,9 @@ class IncomingMessages(
 
     private fun onClearChat(channel: String, msg: IrcMessage) {
         val target = msg.trailing
+        val log = modLog?.takeIf { moderates(channel) }
         if (target == null) {
-            system(channel, notices.chatCleared())
+            log?.fromIrc(channel, null, null, notices.chatCleared()) ?: system(channel, notices.chatCleared())
             return
         }
         buffers.markDeleted(channel) { it.login == target }
@@ -277,10 +309,12 @@ class IncomingMessages(
             val seconds = duration?.toLongOrNull()
             rooms.penalize(channel, if (seconds == null) Penalty.Banned else Penalty.TimedOut(now() + seconds * 1000))
         }
-        system(
-            channel,
-            if (duration != null) notices.timeout(target, duration.toIntOrNull() ?: 0) else notices.ban(target),
-        )
+        if (penalized != null && moderates(channel)) {
+            if (duration != null) penalized.timedOut(channel, target, duration.toLongOrNull() ?: 0) else penalized.banned(channel, target)
+        }
+        val seconds = duration?.toIntOrNull()
+        val text = if (duration != null) notices.timeout(target, seconds ?: 0) else notices.ban(target)
+        log?.fromIrc(channel, target, seconds, text) ?: system(channel, text)
     }
 
     /**
@@ -314,8 +348,8 @@ class IncomingMessages(
         /** A smaller clock reading moves the estimate this many times less than its difference. */
         const val CLOCK_SMOOTHING = 64
 
-        /** The copies of a message arrive within moments; a few are enough. */
-        const val MENTIONS_REMEMBERED = 64
+        /** Live copies arrive within moments, but a reconnect can bring this many of one channel first. */
+        const val MENTIONS_REMEMBERED = 800
 
         val SECONDS = Regex("\\d+")
     }

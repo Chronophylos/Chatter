@@ -26,6 +26,9 @@ class ChatWindows {
      */
     val bubbleVisible: Boolean get() = openBubbles.isNotEmpty()
 
+    /** Whether the app's own window is in front, not just a bubble. */
+    val appVisible: Boolean get() = open.any { it !in openBubbles }
+
     /** A window came to the front or left it, showing [channels] while there. */
     fun setVisible(window: Any, visible: Boolean, channels: Set<String>, inBubble: Boolean = false) {
         if (visible) open.add(window) else open.remove(window)
@@ -34,9 +37,14 @@ class ChatWindows {
         _anyVisible.value = open.isNotEmpty()
     }
 
+    private val _watched = MutableStateFlow<Set<String>>(emptySet())
+    /** Every channel on screen in any window. */
+    val watched: StateFlow<Set<String>> = _watched
+
     /** The channels a window shows now; empty while it shows no chat. */
     fun setChannels(window: Any, channels: Set<String>) {
         if (channels.isEmpty()) shown.remove(window) else shown[window] = channels
+        _watched.value = shown.values.flatMapTo(HashSet()) { it }
     }
 
     /** Whether [channel] is on screen in any window. */

@@ -18,8 +18,11 @@ interface ChatConnection {
     fun join(channel: String)
     fun part(channel: String)
 
-    /** False if the message could not be handed to the connection. */
-    fun sendMessage(channel: String, text: String, replyParentId: String? = null): Boolean
+    /**
+     * Sends as [login]. False if the message could not be handed to the connection, also because
+     * that is logged in as someone else by now.
+     */
+    fun sendMessage(login: String, channel: String, text: String, replyParentId: String? = null): Boolean
 
     /**
      * Makes sure the connection still answers, for when Twitch has not confirmed a sent message: a
@@ -36,6 +39,12 @@ interface ChatNotices {
 
     /** Twitch never answered a message the user sent. */
     fun notConfirmed(): String
+
+    /** More was written while the connection was down than could be loaded. */
+    fun messagesMissing(): String
+
+    /** Nobody knows whether anything was written while the connection was down. */
+    fun messagesMaybeMissing(): String
 }
 
 /** Counting while messages arrive; implemented by [me.lesh.chatter.stats.StatsRepository]. */

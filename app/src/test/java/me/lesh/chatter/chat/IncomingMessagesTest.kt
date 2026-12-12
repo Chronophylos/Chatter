@@ -43,6 +43,8 @@ class IncomingMessagesTest {
         override fun timeout(name: String, seconds: Int) = "$name timed out for $seconds seconds."
         override fun ban(name: String) = "$name banned."
         override fun notConfirmed() = "Not confirmed."
+        override fun messagesMissing() = "Missing."
+        override fun messagesMaybeMissing() = "Maybe missing."
     }
 
     private class CountedStats : ChatStats {
@@ -65,7 +67,14 @@ class IncomingMessagesTest {
     private val refused = mutableListOf<String>()
     private val wrote = mutableListOf<Pair<String, String>>()
 
-    private val threads = FollowedThreads { clock }
+    /** The user ids of the accounts on the phone, by login. */
+    private val accounts = mapOf("lukas" to "1", "second" to "2")
+
+    /** The active account is the one [self] names. */
+    private val threads = FollowedThreads(account = { accounts[self] }) { clock }
+
+    private val penalized = PenalizedChatters { clock }
+    private val moderated = mutableSetOf("forsen")
 
     private val incoming = IncomingMessages(
         builder = builder,
@@ -77,7 +86,7 @@ class IncomingMessagesTest {
         stats = stats,
         filters = { filters },
         selfLogin = { self },
-        accountOf = { login -> mapOf("lukas" to "1", "second" to "2")[login.lowercase()] },
+        accountOf = { login -> accounts[login.lowercase()] },
         onMention = { item, watched, owner ->
             mentioned += item to watched
             mentionOwners += owner
@@ -87,6 +96,8 @@ class IncomingMessagesTest {
         onRefused = { channel, echoId -> refused += "$channel/$echoId" },
         onWrote = { userId, channelId -> wrote += userId to channelId },
         threads = threads,
+        penalized = penalized,
+        moderates = { it in moderated },
         now = { clock },
     )
 
@@ -409,6 +420,38 @@ class IncomingMessagesTest {
     }
 
     @Test
+    fun theNextAccountDoesNotFollowThePreviousOnesThreads() = runTest(dispatcher) {
+        buffers.open("forsen")
+        incoming.handle(reply("someone", to = "lukas", thread = "root", id = "a"))
+        threads.unfollow("other-root")
+        switchTo("second")
+        incoming.handle(reply("other", to = "someone", thread = "root", id = "b"))
+        incoming.handle(reply("someone", to = "second", thread = "other-root", id = "c"))
+        incoming.handle(reply("other", to = "someone", thread = "other-root", id = "d"))
+        assertEquals("and does not keep its unfollows", listOf("a", "c", "d"), mentioned.map { it.first.id })
+        assertEquals(listOf("1", "2", "2"), mentionOwners)
+    }
+
+    /** Read for the previous account, e.g. history whose load began before the switch. */
+    @Test
+    fun aMessageReadForThePreviousAccountFollowsNothingForTheNext() = runTest(dispatcher) {
+        buffers.open("forsen")
+        val answered = reply("someone", to = "lukas", thread = "root", id = "a").at(2_000)
+        switchTo("second")
+        incoming.addHistory("forsen", listOf(answered), missedFrom = 1_000L, self = "lukas")
+        incoming.sent(own("local-1").copy(reply = ReplyInfo("x", "someone", "someone", "question", threadId = "mine")))
+        incoming.handle(reply("other", to = "someone", thread = "root", id = "b"))
+        incoming.handle(reply("other", to = "someone", thread = "mine", id = "c"))
+        assertEquals(listOf("a"), mentioned.map { it.first.id })
+        assertEquals(emptyMap<String, Long>(), threads.followed.value)
+    }
+
+    private fun switchTo(login: String) {
+        self = login
+        filters = filters.copy(mentions = MentionMatcher(login, emptyList()))
+    }
+
+    @Test
     fun aThreadQuietForHoursIsLetGo() = runTest(dispatcher) {
         buffers.open("forsen")
         incoming.handle(reply("someone", to = "lukas", thread = "root", id = "a"))
@@ -417,6 +460,88 @@ class IncomingMessagesTest {
         clock += FollowedThreads.QUIET_MS
         incoming.handle(reply("other", to = "someone", thread = "root", id = "c"))
         assertEquals("each reply keeps it going", listOf("a", "b"), mentioned.map { it.first.id })
+    }
+
+    // ---- mentions missed while the connection was down --------------------------------------------
+
+    private fun history(vararg items: ChatItem, missedFrom: Long? = 1_000L) =
+        incoming.addHistory(items.first().channel, items.toList(), missedFrom, self)
+
+    private fun IrcMessage.at(time: Long) =
+        builder.build(this, self, null, filters.mentions, historical = true)!!.copy(timestamp = time)
+
+    @Test
+    fun aMissedMentionIsReportedToTheAccountItWasMatchedFor() = runTest(dispatcher) {
+        buffers.open("forsen")
+        self = "second"
+        filters = filters.copy(mentions = MentionMatcher("second", emptyList()))
+        history(privmsg("someone", "hey second", id = "a").at(2_000), privmsg("someone", "hey all", id = "b").at(2_001))
+
+        assertEquals(listOf("a"), mentioned.map { it.first.id })
+        assertEquals(listOf("2"), mentionOwners)
+        assertEquals(1, stats.mentions)
+    }
+
+    @Test
+    fun theFirstLoadOfAChannelReportsNoMentions() = runTest(dispatcher) {
+        buffers.open("forsen")
+        history(privmsg("someone", "hey lukas").at(2_000), missedFrom = null)
+        assertEquals(1, history(privmsg("someone", "lukas?").at(500)).size)
+        assertEquals("the second is from before the drop", emptyList<Pair<ChatItem, Boolean>>(), mentioned)
+    }
+
+    @Test
+    fun aMissedMentionIsReportedOnce() = runTest(dispatcher) {
+        buffers.open("forsen")
+        incoming.handle(privmsg("someone", "hey lukas", id = "live"))
+        repeat(2) {
+            history(privmsg("someone", "hey lukas", id = "live").at(2_000), privmsg("someone", "lukas?", id = "missed").at(2_001))
+        }
+        assertEquals(listOf("live", "missed"), mentioned.map { it.first.id })
+    }
+
+    @Test
+    fun aMissedSharedChatMentionInSeveralOpenChannelsIsReportedOnce() = runTest(dispatcher) {
+        val channels = listOf("forsen", "xqc", "lirik")
+        channels.forEach(buffers::open)
+        fun copy(channel: String) = line(
+            "@id=$channel;room-id=1;source-room-id=1;source-id=s1 " +
+                ":someone!someone@someone.tmi.twitch.tv PRIVMSG #$channel :hey lukas",
+        )
+        incoming.handle(copy("forsen"))
+        history(copy("xqc").at(2_000))
+        history(copy("lirik").at(2_000))
+        assertEquals(listOf("forsen"), mentioned.map { it.first.id })
+    }
+
+    @Test
+    fun aMissedReplyInAFollowedThreadIsAMention() = runTest(dispatcher) {
+        buffers.open("forsen")
+        incoming.sent(own("local-1").copy(reply = ReplyInfo("root", "someone", "someone", "question", threadId = "root")))
+        val fresh = history(
+            reply("other", to = "someone", thread = "root", id = "a").at(2_000),
+            reply("other", to = "someone", thread = "elsewhere", id = "b").at(2_001),
+        )
+        assertEquals(listOf("a"), mentioned.map { it.first.id })
+        assertEquals("highlighted in the chat too", listOf(true, false), fresh.map { it.isMention })
+    }
+
+    @Test
+    fun aThreadThatStartedMeanwhileIsFollowed() = runTest(dispatcher) {
+        buffers.open("forsen")
+        history(
+            reply("someone", to = "lukas", thread = "root", id = "a").at(2_000),
+            reply("other", to = "someone", thread = "root", id = "b").at(2_001),
+        )
+        incoming.handle(reply("other", to = "someone", thread = "root", id = "c"))
+        assertEquals(listOf("a", "b", "c"), mentioned.map { it.first.id })
+    }
+
+    @Test
+    fun aMissedMentionThatWasDeletedIsNotReported() = runTest(dispatcher) {
+        buffers.open("forsen")
+        history(privmsg("someone", "hey lukas").at(2_000).copy(deleted = true))
+        assertEquals(emptyList<Pair<ChatItem, Boolean>>(), mentioned)
     }
 
     private fun TestScope.unreadAfterPublish(): Map<String, Int> {
@@ -472,6 +597,42 @@ class IncomingMessagesTest {
         incoming.handle(line("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #forsen :rulebreaker"))
         incoming.handle(line(":tmi.twitch.tv CLEARCHAT #forsen"))
         assertTrue(rooms.penalties.value.isEmpty())
+    }
+
+    @Test
+    fun someoneElsesTimeoutAndBanAreKeptWhereTheUserModerates() {
+        incoming.handle(line("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #forsen :rulebreaker"))
+        incoming.handle(line(":tmi.twitch.tv CLEARCHAT #forsen :spammer"))
+        incoming.handle(line(":tmi.twitch.tv CLEARCHAT #forsen"))
+        assertEquals(
+            mapOf("forsen" to mapOf("rulebreaker" to Penalty.TimedOut(clock + 600_000), "spammer" to Penalty.Banned)),
+            penalized.penalties.value,
+        )
+    }
+
+    @Test
+    fun someoneElsesBanIsNotKeptWhereTheUserDoesNotModerate() {
+        incoming.handle(line(":tmi.twitch.tv CLEARCHAT #xqc :spammer"))
+        assertTrue(penalized.penalties.value.isEmpty())
+    }
+
+    /** Only EventSub tells of a lifted ban, and only with the scopes for it. */
+    @Test
+    fun aMessageFromSomeoneBannedShowsTheBanWasLifted() = runTest(dispatcher) {
+        buffers.open("forsen")
+        incoming.handle(line(":tmi.twitch.tv CLEARCHAT #forsen :spammer"))
+        incoming.handle(privmsg("spammer", "sorry"))
+        assertTrue(penalized.penalties.value.isEmpty())
+    }
+
+    @Test
+    fun aMessageFromASharedChatPartnerLeavesTheBanHere() = runTest(dispatcher) {
+        buffers.open("forsen")
+        incoming.handle(line(":tmi.twitch.tv CLEARCHAT #forsen :spammer"))
+        incoming.handle(
+            line("@id=p1;room-id=1;source-room-id=2;display-name=spammer :spammer!spammer@spammer.tmi.twitch.tv PRIVMSG #forsen :hi"),
+        )
+        assertEquals(Penalty.Banned, penalized.penalties.value["forsen"]?.get("spammer"))
     }
 
     /** After a restart the CLEARCHAT is gone; Twitch's refusal says how long is left. */

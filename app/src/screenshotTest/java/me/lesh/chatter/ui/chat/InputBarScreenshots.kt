@@ -18,16 +18,25 @@ import coil3.ImageLoader
 import com.android.tools.screenshot.PreviewTest
 import me.lesh.chatter.chat.ArgumentHint
 import me.lesh.chatter.chat.BotArgument
+import me.lesh.chatter.chat.BotUsage
+import me.lesh.chatter.chat.ChatItem
+import me.lesh.chatter.chat.ChatRole
+import me.lesh.chatter.chat.MessageKind
+import me.lesh.chatter.chat.TwitchCommands
 import me.lesh.chatter.chat.UsageForm
 import me.lesh.chatter.settings.ThemeMode
 import me.lesh.chatter.ui.Suggestion
 import me.lesh.chatter.ui.theme.ChatterTheme
 
-/* The input while a bot command is typed: its hint on the input, made-up names above it. */
+/*
+ * The input while a command is typed: a bot's with its hint on the input and made-up names above
+ * it, Twitch's while a mod types its name, and /timeout at its length. Answering someone, the reply
+ * lies between the names and the hint, out or pulled down, and right on the input before anything
+ * is typed. And while the chat reconnects: the send button with its cloud, and with a message
+ * waiting for the connection.
+ */
 
-private const val TYPED = "!remind "
-
-private val HINT = ArgumentHint(
+private val REMIND_HINT = ArgumentHint(
     command = "!remind",
     forms = listOf(
         UsageForm(listOf(BotArgument("<user>", namesSomeone = true), BotArgument("<text>")), current = 0),
@@ -39,19 +48,38 @@ private val HINT = ArgumentHint(
 
 private val NAMES = listOf("northlight", "coffeecat", "mila").map { Suggestion.ArgumentSuggestion(it) }
 
+private val ANSWERED = ChatItem(
+    id = "m1",
+    channel = "channel",
+    kind = MessageKind.Chat,
+    timestamp = 0L,
+    login = "northlight",
+    displayName = "northlight",
+    text = "Remind me about the raffle later",
+)
+
 @Composable
-private fun TypingCommand(dark: Boolean) {
+private fun Typing(
+    typed: String,
+    suggestions: List<Suggestion>,
+    hint: ArgumentHint?,
+    dark: Boolean,
+    replyTo: ChatItem? = null,
+    tucked: Boolean = false,
+    connected: Boolean = true,
+    sending: Boolean = false,
+) {
     ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
         val context = LocalContext.current
         Surface(color = MaterialTheme.colorScheme.background) {
-            // Room above the input, where the hint and the names lie over the chat.
-            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.BottomCenter) {
+            // Room above the input, where the hint and the suggestions lie over the chat.
+            Box(Modifier.fillMaxWidth().height(if (replyTo != null) 280.dp else 200.dp), contentAlignment = Alignment.BottomCenter) {
                 InputBar(
-                    value = TextFieldValue(TYPED, TextRange(TYPED.length)),
+                    value = TextFieldValue(typed, TextRange(typed.length)),
                     onValueChange = {},
                     enabled = true,
-                    replyTo = null,
-                    suggestions = NAMES,
+                    replyTo = replyTo,
+                    suggestions = suggestions,
                     imageLoader = remember { ImageLoader(context) },
                     onSuggestion = {},
                     onCancelReply = null,
@@ -60,11 +88,31 @@ private fun TypingCommand(dark: Boolean) {
                     recentlySent = { emptyList() },
                     onReuseSent = {},
                     suggestionsOverChat = true,
-                    argumentHint = HINT,
+                    argumentHint = hint,
+                    tuckedHint = hint?.command?.takeIf { tucked },
+                    connected = connected,
+                    sending = sending,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun TypingCommand(dark: Boolean) = Typing("!remind ", NAMES, REMIND_HINT, dark)
+
+@Composable
+private fun TypingTwitchCommand(dark: Boolean) {
+    val commands = TwitchCommands { "" }.suggest("/", ChatRole.Moderator).map { Suggestion.CommandSuggestion(it) }
+    Typing("/", commands, null, dark)
+}
+
+@Composable
+private fun TypingTimeout(dark: Boolean) {
+    val typed = "/timeout northlight "
+    val context = LocalContext.current
+    val hint = TwitchCommands(context::getString).hint(BotUsage.typed(typed, typed.length)!!, ChatRole.Moderator)!!
+    Typing(typed, hint.choices.map { Suggestion.ArgumentSuggestion(it) }, hint, dark)
 }
 
 @PreviewTest
@@ -76,3 +124,58 @@ fun TypingCommandLight() = TypingCommand(dark = false)
 @Preview(widthDp = 400)
 @Composable
 fun TypingCommandDark() = TypingCommand(dark = true)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun TypingTwitchCommandLight() = TypingTwitchCommand(dark = false)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun TypingTwitchCommandDark() = TypingTwitchCommand(dark = true)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun TypingTimeoutLight() = TypingTimeout(dark = false)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun TypingTimeoutDark() = TypingTimeout(dark = true)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun OfflineLight() = Typing("gg that was close", emptyList(), null, dark = false, connected = false)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun OfflineDark() = Typing("gg that was close", emptyList(), null, dark = true, connected = false)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun OfflineEmptyDark() = Typing("", emptyList(), null, dark = true, connected = false)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun WaitingForConnectionDark() = Typing("gg that was close", emptyList(), null, dark = true, connected = false, sending = true)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun ReplyingWithCommand() = Typing("!remind ", NAMES, REMIND_HINT, dark = false, replyTo = ANSWERED)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun ReplyingWithCommandTucked() = Typing("!remind ", NAMES, REMIND_HINT, dark = false, replyTo = ANSWERED, tucked = true)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun Replying() = Typing("", emptyList(), null, dark = false, replyTo = ANSWERED)

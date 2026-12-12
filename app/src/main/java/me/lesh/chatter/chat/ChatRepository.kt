@@ -1,9 +1,9 @@
 package me.lesh.chatter.chat
 
-import me.lesh.chatter.stats.UsedEmote
 import android.content.Context
 import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.R
+import me.lesh.chatter.auth.Account
 import me.lesh.chatter.auth.AuthRepository
 import me.lesh.chatter.auth.TwitchScopes
 import me.lesh.chatter.badges.BadgeRepository
@@ -12,16 +12,19 @@ import me.lesh.chatter.channels.ChannelRepository
 import me.lesh.chatter.emotes.CheermoteRepository
 import me.lesh.chatter.emotes.EmoteRepository
 import me.lesh.chatter.emotes.label
+import me.lesh.chatter.eventsub.EventSubDelivery
+import me.lesh.chatter.eventsub.EventSubEvent
 import me.lesh.chatter.irc.ConnectionState
 import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.net.HelixApi
 import me.lesh.chatter.net.ThirdPartyApi
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.SpecialMessage
-import me.lesh.chatter.util.RateLimiter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -61,7 +64,7 @@ private data class FilterWords(
 data class Refusal(val channel: String, val sendId: String)
 
 /**
- * A mention that just arrived, whether its channel was open, and the user id of the account it was
+ * A mention that just arrived, whether the user saw it arrive, and the user id of the account it was
  * addressed to. Null [owner]: that account is gone, and nobody's inbox takes the mention.
  */
 data class MentionEvent(val item: ChatItem, val seen: Boolean, val owner: String?)
@@ -90,16 +93,21 @@ class ChatRepository(
     private val auth: AuthRepository,
     private val commands: CommandExecutor,
     private val notices: ChatNotices,
+    private val modNotices: ModLogNotices,
+    private val holdNotices: OwnHoldNotices,
     private val chatterRegistry: ChatterRegistry,
     private val blocked: BlockedUsersRepository,
     private val stats: ChatStats,
     private val rules: StateFlow<List<ChatRule>>,
     private val settings: StateFlow<Settings>,
+    /** What EventSub reports; see [me.lesh.chatter.eventsub.EventSubClient]. */
+    private val events: Flow<EventSubDelivery>,
     private val scope: CoroutineScope,
     /** See [IncomingMessages]. */
     onWrote: (userId: String, channelId: String) -> Unit,
+    /** Injected for tests. */
+    private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) {
-    private val worker = Dispatchers.Default.limitedParallelism(1)
 
     /** The messages and how they reach the screen. */
     private val buffers = MessageBuffers(scope, worker, settings)
@@ -120,15 +128,29 @@ class ChatRepository(
     val rewards = RewardNames(helix, auth, scope)
 
     /** Conversations whose replies count as mentions; see [FollowedThreads]. */
-    val threads = FollowedThreads()
+    val threads = FollowedThreads(account = { auth.account?.userId })
+
+    /** Messages AutoMod holds where the user moderates; see [AutoModHolds]. */
+    private val autoMod = AutoModHolds(buffers, builder, rooms)
+
+    /** Who moderated what, where the user moderates; see [ModLog]. */
+    private val modLog = ModLog(buffers, modNotices)
+
+    /** The user's own messages AutoMod holds; see [OwnHolds]. */
+    private val ownHolds = OwnHolds(buffers, holdNotices)
+
+    /** Monitored and restricted chatters where the user moderates; see [SuspiciousChatters]. */
+    val suspicious = SuspiciousChatters(buffers, builder, addWithheld = ::addWithheld)
+
+    /** Who was timed out or banned where the user moderates; see [PenalizedChatters]. */
+    val penalized = PenalizedChatters()
+
+    private val channelChanges = ChannelChanges { ch -> channelRepo.info.value[ch].let { it?.title.orEmpty() to it?.game.orEmpty() } }
 
     // --- state touched only on `worker` ---
-    /** Per channel, the last line as it went out and when; see [RepeatedMessages]. */
-    private val lastSent = HashMap<String, Pair<String, Long>>()
-    private val rateLimiter = RateLimiter(30_000)
-    /** Per channel, when the next message of a viewer may go out; see [send]. */
-    private val nextSendAt = HashMap<String, Long>()
     private val loadedChannels = HashSet<String>()
+    /** Whether the chat was connected since the start or the last [reset]; the next connection is then a reconnect. */
+    private var wasConnected = false
     private var joinedChannels: List<String> = emptyList()
 
     /**
@@ -168,6 +190,38 @@ class ChatRepository(
         onReward = rewards::seen,
         onWrote = onWrote,
         threads = threads,
+        modLog = modLog,
+        suspicious = suspicious,
+        penalized = penalized,
+        moderates = { it in rooms.moderated.value },
+    )
+
+    /** What the reconnects have to catch up on; see [MissedMessages]. */
+    private val missed = MissedMessages(
+        buffers, notices, worker,
+        messageLimit = { settings.value.messageLimit },
+        lastLive = incoming::lastLive,
+        fetch = thirdParty::recentMessages,
+        merge = { channel, lines -> mergeHistory(channel, lines, missedOnly = true) },
+    )
+
+    /** What the user sends; see [OutgoingMessages]. */
+    private val outgoing = OutgoingMessages(
+        irc = irc,
+        builder = builder,
+        rooms = rooms,
+        incoming = incoming,
+        buffers = buffers,
+        modLog = modLog,
+        penalized = penalized,
+        commands = commands,
+        stats = stats,
+        settings = settings,
+        account = { auth.account },
+        say = ::system,
+        pinChanged = { pins.refresh(it) },
+        scope = scope,
+        worker = worker,
     )
 
     private val _refused = MutableSharedFlow<Refusal>(extraBufferCapacity = 8)
@@ -176,17 +230,20 @@ class ChatRepository(
 
     // Room for a raid's worth; the notifications combine them (see ChatService).
     private val _mentionEvents = MutableSharedFlow<MentionEvent>(extraBufferCapacity = 256)
-    /** Live mentions in channels the user is not looking at. */
+    /** Mentions in channels the user is not looking at, live or missed while the connection was down. */
     val mentionEvents: SharedFlow<MentionEvent> = _mentionEvents
 
     private val _allMentions = MutableSharedFlow<MentionEvent>(extraBufferCapacity = 32)
-    /** Every live mention, including those in the open channel, for feedback on screen. */
+    /** Every mention, including those in the open channel, for feedback on screen. */
     val allMentions: SharedFlow<MentionEvent> = _allMentions
 
     // The inbox is stored one write at a time, and a burst must wait for it instead of being dropped
     // like a full SharedFlow drops. Mentions and whispers are rare enough for an unbounded queue.
     private val _inboxMentions = Channel<MentionEvent>(Channel.UNLIMITED)
-    /** Every live mention, for the inbox. Each one is delivered once, so it has one collector. */
+    /**
+     * Every mention, live or missed while the connection was down, for the inbox. Each one is
+     * delivered once, so it has one collector.
+     */
     val inboxMentions: Flow<MentionEvent> = _inboxMentions.receiveAsFlow()
 
     private val _whispers = Channel<InboxWhisper>(Channel.UNLIMITED)
@@ -223,6 +280,9 @@ class ChatRepository(
     private val _unreadMentions = MutableStateFlow<Map<String, Int>>(emptyMap())
     val unreadMentions: StateFlow<Map<String, Int>> = _unreadMentions
 
+    /** The user id whose mentions [unreadMentions] counts; touched only on [worker]. */
+    private var unreadOwner: String? = null
+
     /** New messages per channel since the user last looked. */
     val unreadMessages: StateFlow<Map<String, Int>> get() = buffers.unreadMessages
 
@@ -248,6 +308,15 @@ class ChatRepository(
                     waiting += it
                     if (waiting.size >= MAX_HELD) release(channel)
                 }
+            }
+        }
+        scope.launch(worker) { events.collect(::onEvent) }
+        // A mod no more: the held messages are not the user's to decide.
+        scope.launch(worker) {
+            rooms.moderated.collect {
+                autoMod.keepOnly(it)
+                suspicious.keepOnly(it)
+                penalized.keepOnly(it)
             }
         }
 
@@ -306,16 +375,11 @@ class ChatRepository(
         }
 
         scope.launch(worker) {
-            var wasConnected = false
             var gapFill: Job? = null
-            // The newest live message per channel when the connection dropped. Read later, the first
-            // message after the reconnect would already have moved it past the gap.
-            var gapSince: Map<String, Long>? = null
             irc.state.collect { state ->
                 if (state != ConnectionState.Connected) {
                     gapFill?.cancel()
-                    // A drop during a gap fill keeps the older snapshot: that gap is not filled yet.
-                    if (wasConnected && gapSince == null) gapSince = buffers.channels().associateWith(incoming::lastLive)
+                    if (wasConnected) missed.connectionLost()
                 }
                 when (state) {
                     ConnectionState.Connected -> {
@@ -323,14 +387,14 @@ class ChatRepository(
                         val missing = historyMissing.toList().sortedBy(::priority)
                         if (missing.isNotEmpty()) scope.launch { reloadHistory(missing) }
                         if (wasConnected) {
+                            // Channels opened while the connection was down.
+                            missed.connectionLost()
+                            if (!settings.value.loadHistory) missed.clear()
+                            // A first load covers a channel where nothing was seen yet.
+                            missing.filterNot(missed::hadMessages).forEach(missed::forget)
                             // The channel on screen first.
-                            val channels = buffers.channels().filterNot(missing::contains).sortedBy(::priority)
-                            val since = channels.associateWith { gapSince?.get(it) ?: incoming.lastLive(it) }
-                            gapSince = since
-                            gapFill = scope.launch {
-                                fillGaps(since)
-                                withContext(worker) { if (gapSince === since) gapSince = null }
-                            }
+                            val channels = missed.channels().sortedBy(::priority)
+                            gapFill = scope.launch { fillGaps(channels) }
                         } else {
                             wasConnected = true
                             _connectionStatus.value = null
@@ -442,94 +506,60 @@ class ChatRepository(
         chatterRegistry.names(channel)
     }
 
+    /** See [OutgoingMessages.send]. */
+    suspend fun send(
+        channel: String,
+        input: String,
+        replyTo: ChatItem?,
+        sendId: String = UUID.randomUUID().toString(),
+        account: String? = auth.account?.userId,
+    ): SendResult = outgoing.send(channel, input, replyTo, sendId, account)
+
+    /** See [OutgoingMessages.runCommand]. */
+    fun runCommand(channel: String, command: ChatCommand, account: Account? = auth.account): Deferred<CommandOutcome> =
+        outgoing.runCommand(channel, command, account)
+
     /**
-     * [sendId] names this send in a [Refusal], so whoever sent it can tell a refusal of theirs from
-     * one of another message in the same channel.
+     * Sets [login] to monitored or restricted in [channel], or back, as the user. The card shows the
+     * new status once Twitch took it, also where EventSub does not report it.
      */
-    suspend fun send(channel: String, input: String, replyTo: ChatItem?, sendId: String = UUID.randomUUID().toString()): SendResult = withContext(worker) {
-        val text = input.trim()
-        if (text.isEmpty()) return@withContext SendResult.Empty
-        // A guest connection is read-only, and every command needs a login.
-        if (auth.account == null) return@withContext SendResult.NotConnected
-        CommandParser.parse(text)?.let { command ->
-            val outcome = commands.execute(command, rooms.id(channel))
-            system(channel, outcome.text)
-            return@withContext if (outcome.worked) SendResult.Ok else SendResult.CommandError
+    fun setLowTrust(channel: String, login: String, status: LowTrust): Deferred<CommandOutcome> {
+        val known = suspicious.flagged.value[channel]?.get(login.lowercase())?.status
+        val command = when (status) {
+            LowTrust.Off -> ChatCommand.Unmonitor(login, restricted = known == LowTrust.Restricted)
+            else -> ChatCommand.Monitor(login, restricted = status == LowTrust.Restricted)
         }
+        val outcome = runCommand(channel, command)
+        scope.launch(worker) { if (outcome.await().worked) suspicious.onChanged(channel, login, status) }
+        return outcome
+    }
 
-        // Twitch ignores a viewer's second message within a second in one channel, e.g. two planned
-        // messages due at once, so each send waits for the next free second there. The worker is one
-        // thread, so no other send takes the same second while this one waits.
-        if (!rooms.isPrivileged(channel)) {
-            val slot = maxOf(System.currentTimeMillis(), nextSendAt[channel] ?: 0L)
-            nextSendAt[channel] = slot + CHANNEL_SEND_INTERVAL_MS
-            delay(slot - System.currentTimeMillis())
-        }
-
-        val now = System.currentTimeMillis()
-        val (previous, previousAt) = lastSent[channel] ?: (null to 0L)
-        // Mods, VIPs and the broadcaster may repeat themselves anyway.
-        val varied = settings.value.sendRepeats && !rooms.isPrivileged(channel) &&
-            RepeatedMessages.isRepeat(text, previous, now - previousAt)
-        val outgoing = if (varied) RepeatedMessages.vary(text) else text
-
-        val state = rooms.userState(channel)
-        if (!rateLimiter.hasRoom(now, if (rooms.isPrivileged(channel)) 100 else 20)) {
-            return@withContext SendResult.RateLimited
-        }
-
-        val replyParent = replyTo?.takeIf { it.canReply && !it.id.startsWith("local-") }
-        if (!irc.sendMessage(channel, wire(outgoing), replyParent?.id)) return@withContext SendResult.NotConnected
-        // Only what went out counts towards Twitch's limit.
-        rateLimiter.record(now)
-
-        lastSent[channel] = outgoing to now
-        val reply = replyParent?.let {
-            // Twitch files the answer under the parent's conversation; the echo does the same.
-            ReplyInfo(it.id, it.login.orEmpty(), it.displayName.orEmpty(), it.text, threadId = it.reply?.threadId ?: it.id, parentColor = it.color)
-        }
-        // Shown as typed: the extra space is only for Twitch.
-        val echo = builder.buildOwn(
-            channel, wire(text), state, auth.account?.login.orEmpty(), auth.account?.userId, rooms.id(channel), reply,
-            // An answered message restored with its draft has no segments; the quote is built from its text.
-            replyParent?.segments?.ifEmpty { null },
-            timestamp = incoming.ownTimestamp(channel),
-            id = MessageBuilder.OWN_ID_PREFIX + sendId,
-        )
-        incoming.sent(echo)
-        awaitConfirmation(echo)
-        // The echo's segments are built by now, on this worker, for the chat to draw.
-        val emotes = echo.segments.filterIsInstance<Segment.EmoteSeg>()
-            .flatMap { listOf(it.emote) + it.overlays }
-            .distinctBy { it.name }
-            .map { UsedEmote(it.name, it.url) }
-        stats.countSent(channel, emotes, Addressees.of(echo, auth.account?.login.orEmpty()))
-        SendResult.Ok
+    /** A restricted chatter's message, which only EventSub brings; hidden like any other by the mute list and rules. */
+    private fun addWithheld(item: ChatItem) {
+        val current = filters
+        if (current.hides(item)) return
+        val shown = current.rules.apply(item) ?: return
+        incoming.rememberChatter(shown.channel, shown)
+        buffers.add(shown)
+        if (!windows.isWatching(shown.channel)) buffers.countUnread(shown.channel)
     }
 
     /**
-     * Twitch answers a sent message within a second. Without an answer the connection may have died
-     * unnoticed, which the socket only reports once it tries to read, so it is asked; a little later
-     * the message is given up on.
+     * Lets a message AutoMod holds into the chat or denies it. If Twitch did not take it, the chat says
+     * why and the line offers it again, unless trying again cannot help.
      */
-    private fun awaitConfirmation(echo: ChatItem) = scope.launch(worker) {
-        delay(PROBE_AFTER_MS)
-        if (!incoming.isUnconfirmed(echo.channel, echo.id)) return@launch
-        irc.checkAlive()
-        delay(GIVE_UP_AFTER_MS - PROBE_AFTER_MS)
-        incoming.expire(echo.channel, echo.id)
-    }
-
-    private fun wire(text: String): String =
-        if (text.startsWith("/me ")) "$CTCP_ACTION${text.substring(4)}$CTCP_END" else text
-
-    /**
-     * Runs a moderation command (e.g. from the message actions) and reports the result in the chat.
-     */
-    fun runCommand(channel: String, command: ChatCommand) = scope.launch(worker) {
-        system(channel, commands.execute(command, rooms.id(channel)).text)
-        // Twitch announces no pin, so the bar would wait for the next check.
-        if (command is ChatCommand.Pin || command is ChatCommand.Unpin) scope.launch { pins.refresh(channel) }
+    fun resolveHeld(item: ChatItem, allow: Boolean) = scope.launch(worker) {
+        // Shown before a switch: the next account was not asked about it.
+        val account = auth.account?.takeIf { it.userId == item.autoMod?.owner } ?: return@launch
+        val hold = autoMod.decide(item) ?: return@launch
+        val refusal = commands.resolveHeld(hold.messageId, allow, account)
+        when {
+            refusal == null -> autoMod.decided(hold, item.channel, allow, by = account.displayName.ifEmpty { account.login })
+            else -> {
+                system(item.channel, refusal.text)
+                if (refusal.worthRetrying) autoMod.reopen(hold, item.channel) else autoMod.close(hold, item.channel)
+            }
+        }
     }
 
     /** Drops all buffers, e.g. after logout. */
@@ -538,26 +568,50 @@ class ChatRepository(
         chatterRegistry.clear()
         rooms.clear()
         incoming.clear()
+        missed.clear()
         sharedChats.clear()
         threads.clear()
         pins.clear()
         rewards.clear()
+        autoMod.clear()
+        suspicious.clear()
+        penalized.clear()
+        modLog.clear()
+        ownHolds.clear()
+        channelChanges.clear()
         loadedChannels.clear()
         held.clear()
         historyMissing.clear()
         listLoads.clear()
         joinedChannels = emptyList()
+        // What comes after a logout is a first load, and nothing is missed in channels that start empty.
+        wasConnected = false
         _unreadMentions.value = emptyMap()
+        unreadOwner = null
     }
 
     /**
      * Joins all channels again. Called after login and on every account switch, so what Twitch said
      * about the previous account (a timeout, a mod badge, which channels answered) goes first.
      */
-    fun resync() = scope.launch(worker) {
-        rooms.clear()
-        joinedChannels = emptyList()
-        syncChannels(channelRepo.channels.value)
+    fun resync(): Job {
+        threads.forgetOtherAccount()
+        return scope.launch(worker) {
+            countUnreadFor(auth.account?.userId)
+            rooms.clear()
+            joinedChannels = emptyList()
+            syncChannels(channelRepo.channels.value)
+        }
+    }
+
+    /**
+     * Starts the unread mention counts over when they are another account's. Called on the next
+     * mention too, which can arrive before [resync] runs after a switch.
+     */
+    private fun countUnreadFor(account: String?) {
+        if (account == unreadOwner) return
+        unreadOwner = account
+        _unreadMentions.value = emptyMap()
     }
 
     // ---------------------------------------------------------------------------------------
@@ -578,8 +632,13 @@ class ChatRepository(
             rooms.forget(ch)
             sharedChats.forget(ch)
             pins.forget(ch)
+            autoMod.forget(ch)
+            suspicious.forget(ch)
+            penalized.forget(ch)
+            channelChanges.forget(ch)
             loadedChannels.remove(ch)
             held.remove(ch)
+            missed.forget(ch)
             historyMissing.remove(ch)
             _unreadMentions.update { it - ch }
         }
@@ -696,74 +755,82 @@ class ChatRepository(
     }
 
     /**
-     * Loads recent messages from the recent-messages service and merges them by time. With [since],
-     * only messages after it (the gap after a reconnect).
+     * Loads recent messages from the recent-messages service and merges them by time. The gap after
+     * a reconnect is up to [missed].
      *
      * The service is often unavailable, and an empty channel looks broken, so a failed first load is
      * reported to [historyFailed] and tried again on the next connect. [announceHistory] put the
      * channel into [historyLoading]; it leaves it here, however the load ends.
      */
-    private suspend fun loadHistory(channel: String, since: Long? = null): List<ChatItem> {
-        val announce = since == null
+    private suspend fun loadHistory(channel: String) {
         try {
-            return fetchHistory(channel, since, announce)
+            fetchHistory(channel)
         } finally {
-            if (announce) _historyLoading.update { it - channel }
+            _historyLoading.update { it - channel }
         }
     }
 
-    private suspend fun fetchHistory(channel: String, since: Long?, announce: Boolean): List<ChatItem> {
-        if (!settings.value.loadHistory) return emptyList()
+    private suspend fun fetchHistory(channel: String) {
+        if (!settings.value.loadHistory) return
         val lines = try {
-            thirdParty.recentMessages(channel, 100).messages
+            thirdParty.recentMessages(channel, MissedMessages.FIRST_LOAD).messages
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             AppLog.w(TAG, "History for ${AppLog.channel(channel)} failed: ${e.message}")
-            if (announce && channel in joinedChannels) {
+            if (channel in joinedChannels) {
                 historyMissing.add(channel)
                 _historyFailed.tryEmit(channel)
             }
-            return emptyList()
+            return
         }
-        if (announce) historyMissing.remove(channel)
-        val (fresh, partners) = withContext(worker) {
-            if (channel !in joinedChannels) return@withContext emptyList<ChatItem>() to emptyList<String>()
-            val self = auth.account?.login.orEmpty()
-            val current = filters
-            val (mentions, _, rules) = current
-            val items = lines.mapNotNull { line ->
-                val msg = IrcMessage.parse(line) ?: return@mapNotNull null
-                if (msg.command != "PRIVMSG" && msg.command != "USERNOTICE") return@mapNotNull null
-                builder.build(msg, self, rooms.id(channel), mentions, historical = true)
-                    ?.takeIf { (since == null || it.timestamp > since) && !current.hides(it) }
-                    ?.let { rules.apply(it) }
-                    ?.also { incoming.rememberChatter(channel, it) }
-            }
-            buffers.dropEchoesOf(channel, items.filter { it.isOwn })
-            val fresh = buffers.merge(channel, items)
-            AppLog.d(TAG, "Loaded ${items.size} recent message(s) for ${AppLog.channel(channel)}")
-            items.firstNotNullOfOrNull { it.rewardId }?.let { rewards.seen(it, rooms.id(channel)) }
-            pins.takeFromChat(channel)
-            // Old partner messages are marked like new ones. Whether a session is running is
-            // decided by live messages only.
-            fresh to sharedChats.unknown(items.mapNotNullTo(HashSet()) { it.sourceRoomId })
+        historyMissing.remove(channel)
+        withContext(worker) { mergeHistory(channel, lines, missedOnly = false) }
+    }
+
+    /**
+     * Adds what the recent-messages service sent to [channel], marks what moderators deleted by
+     * then, and returns what was not there yet. [missedOnly] leaves out what was trimmed from the
+     * chat, for after a reconnect. Worker only.
+     */
+    private fun mergeHistory(channel: String, lines: List<String>, missedOnly: Boolean): List<ChatItem> {
+        if (channel !in joinedChannels) return emptyList()
+        val self = auth.account?.login.orEmpty()
+        val current = filters
+        val (mentions, _, rules) = current
+        val history = HistoryLines(lines)
+        val built = history.items { msg ->
+            builder.build(msg, self, rooms.id(channel), mentions, historical = true)
+                ?.takeIf { !current.hides(it) }
+                ?.let { rules.apply(it) }
+                ?.also { incoming.rememberChatter(channel, it) }
         }
-        describePartners(partners)
+        // What was here before the drop may have been deleted since.
+        buffers.markDeleted(channel, predicate = history::deletes)
+        val items = if (missedOnly) buffers.neverIn(channel, built) else built
+        buffers.dropEchoesOf(channel, items.filter { it.isOwn })
+        // Asked for a first load too: one that failed before the drop can come in ahead of the gap's.
+        val fresh = incoming.addHistory(channel, items, missed.missedFrom(channel), self)
+        AppLog.d(TAG, "Loaded ${items.size} recent message(s) for ${AppLog.channel(channel)}")
+        items.firstNotNullOfOrNull { it.rewardId }?.let { rewards.seen(it, rooms.id(channel)) }
+        scope.launch(worker) { pins.takeFromChat(channel) }
+        // Old partner messages are marked like new ones. Whether a session is running is
+        // decided by live messages only.
+        val partners = sharedChats.unknown(items.mapNotNullTo(HashSet()) { it.sourceRoomId })
+        if (partners.isNotEmpty()) scope.launch { describePartners(partners) }
         return fresh
     }
 
     /**
-     * Fetches what was said while the connection was down: per channel, what came after the newest
-     * live message before the drop ([since], in the order to load). Channels where something was
-     * missed are reported to [gapsFilled]; where nothing was, the reconnect leaves no trace.
+     * Fetches what was said in [channels] while the connection was down, in the order to load.
+     * Channels where something was missed are reported to [gapsFilled]; where nothing was, the
+     * reconnect leaves no trace.
      */
-    private suspend fun fillGaps(since: Map<String, Long>) {
+    private suspend fun fillGaps(channels: List<String>) {
         _connectionStatus.value = ChatStatus.LoadingMissed
-        if (settings.value.loadHistory) coroutineScope {
-            since.forEach { (channel, newestBefore) ->
+        coroutineScope {
+            channels.forEach { channel ->
                 launch {
-                    val fresh = loadHistory(channel, since = newestBefore)
-                    fresh.minOfOrNull { it.timestamp }?.let { _gapsFilled.tryEmit(GapFilled(channel, it)) }
+                    missed.fill(channel).minOfOrNull { it.timestamp }?.let { _gapsFilled.tryEmit(GapFilled(channel, it)) }
                 }
             }
         }
@@ -812,10 +879,44 @@ class ChatRepository(
         withContext(worker) { sharedChats.described(partners) }
     }
 
+    private fun onEvent(delivery: EventSubDelivery) {
+        // Delivered just before an account switch.
+        if (delivery.owner != auth.account?.userId) return
+        when (val event = delivery.event) {
+            is EventSubEvent.AutoModHeld -> {
+                autoMod.onHeld(event, delivery.owner)
+                scope.launch(worker) {
+                    delay(AutoModHolds.LIFETIME_MS)
+                    autoMod.expireLost()
+                }
+            }
+            is EventSubEvent.AutoModResolved -> autoMod.onResolved(event)
+            is EventSubEvent.Moderation -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }?.let {
+                modLog.fromEventSub(it, event.moderator, event.action)
+                penalized.onModAction(it, event.action)
+            }
+            is EventSubEvent.OwnMessageHeld -> {
+                val login = auth.account?.login ?: return
+                rooms.channelOf(event.channelId)?.let { ownHolds.onHeld(it, event.messageId, event.text, login) }
+            }
+            is EventSubEvent.OwnMessageResolved -> rooms.channelOf(event.channelId)?.let { ownHolds.onResolved(it, event.messageId, event.status) }
+            is EventSubEvent.SuspiciousMessage -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
+                ?.let { suspicious.onMessage(it, event) }
+            is EventSubEvent.LowTrustChanged -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
+                ?.let { suspicious.onChanged(it, event.login, event.status) }
+            is EventSubEvent.ChannelUpdated -> rooms.channelOf(event.channelId)?.let { channel ->
+                val change = channelChanges.changed(channel, event.title, event.category) ?: return@let
+                change.title?.let { system(channel, context.getString(R.string.channel_new_title, it)) }
+                change.category?.let { system(channel, context.getString(R.string.channel_new_category, it)) }
+            }
+        }
+    }
+
     /** A built mention: inbox, unread count and notification. */
     private fun onMention(item: ChatItem, watched: Boolean, owner: String?) {
-        // The inbox gets every mention; one seen arriving is already read.
-        MentionEvent(item, seen = watched, owner = owner).let {
+        // The inbox gets every mention; one seen arriving is already read. A missed one can be far up
+        // in the open chat, so it stays unread until it is on screen.
+        MentionEvent(item, seen = watched && !item.historical, owner = owner).let {
             _inboxMentions.trySend(it)
             _allMentions.tryEmit(it)
         }
@@ -823,6 +924,7 @@ class ChatRepository(
         // One matched for the previous account goes to its inbox only, like a late whisper: the
         // unread counts and the notifications are the active account's.
         if (owner == null || owner != auth.account?.userId) return
+        countUnreadFor(owner)
         _unreadMentions.update { it + (item.channel to (it[item.channel] ?: 0) + 1) }
         // Muted channels still count mentions, without notifying.
         if (item.channel in channelRepo.mutedChannels.value) return
@@ -838,9 +940,13 @@ class ChatRepository(
         if (!watched && active) _whisperEvents.tryEmit(whisper)
     }
 
-    private fun system(channel: String, text: String) = buffers.add(
-        ChatItem(id = UUID.randomUUID().toString(), channel = channel, kind = MessageKind.Notice,
-            timestamp = System.currentTimeMillis(), systemText = text, text = text)
+    /** A line of the app's own in the chat; [link] follows the text, and can show as a card. */
+    private fun system(channel: String, text: String, link: String? = null) = buffers.add(
+        ChatItem(
+            id = UUID.randomUUID().toString(), channel = channel, kind = MessageKind.Notice,
+            timestamp = System.currentTimeMillis(), systemText = text, text = if (link == null) text else "$text $link",
+            body = if (link == null) MessageBody.EMPTY else MessageBody.of(listOf(Segment.Link(link, link))),
+        )
     )
 
     /** Shows that the history is loading. Only for a full load; the gap after a reconnect has its own status. */
@@ -856,9 +962,6 @@ class ChatRepository(
     private companion object {
         const val TAG = "ChatRepository"
 
-        /** Twitch's least time between two messages of a viewer in one channel. */
-        const val CHANNEL_SEND_INTERVAL_MS = 1_000L
-
         /** How long channels of one [priority] load before the next ones start. */
         const val HEAD_START_MS = 5_000L
 
@@ -873,17 +976,5 @@ class ChatRepository(
 
         /** How long the history waits for the channel's emotes. */
         const val EMOTES_BEFORE_HISTORY_MS = 3_000L
-
-        /** How long a sent message waits for Twitch before the connection is checked. */
-        const val PROBE_AFTER_MS = 3_000L
-
-        /**
-         * How long a sent message waits for Twitch before it counts as lost. Inside the 10 seconds
-         * in which the input and the planned messages still take a refused message back.
-         */
-        const val GIVE_UP_AFTER_MS = 8_000L
-
-        const val CTCP_ACTION = "\u0001ACTION "
-        const val CTCP_END = "\u0001"
     }
 }

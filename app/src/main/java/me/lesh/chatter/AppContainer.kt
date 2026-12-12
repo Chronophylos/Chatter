@@ -9,6 +9,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import android.os.SystemClock
+import android.widget.Toast
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
@@ -24,6 +26,8 @@ import coil3.serviceLoaderEnabled
 import coil3.size.Size
 import me.lesh.chatter.ai.OnDeviceModel
 import me.lesh.chatter.assistant.AssistantAccess
+import me.lesh.chatter.auth.AccountBound
+import me.lesh.chatter.auth.AccountLifecycle
 import me.lesh.chatter.auth.AuthRepository
 import me.lesh.chatter.auth.AuthState
 import me.lesh.chatter.auth.DevLogin
@@ -53,6 +57,7 @@ import me.lesh.chatter.chat.ScheduledMessage
 import me.lesh.chatter.chat.ScheduledMessages
 import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.chat.SevenTvPostSource
+import me.lesh.chatter.chat.TwitchCommands
 import me.lesh.chatter.chat.TwitchPostSource
 import me.lesh.chatter.chat.UserPictures
 import me.lesh.chatter.chat.BotCommands
@@ -80,6 +85,9 @@ import me.lesh.chatter.emotes.SevenTvEditing
 import me.lesh.chatter.emotes.SevenTvEventClient
 import me.lesh.chatter.emotes.SevenTvLiveUpdates
 import me.lesh.chatter.emotes.SevenTvPresence
+import me.lesh.chatter.eventsub.EventSubClient
+import me.lesh.chatter.eventsub.EventSubFeeds
+import me.lesh.chatter.irc.ChatConnector
 import me.lesh.chatter.irc.ConnectionState
 import me.lesh.chatter.irc.IrcConnection
 import me.lesh.chatter.net.BlueskyApi
@@ -101,7 +109,9 @@ import me.lesh.chatter.settings.BackupManager
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.SettingsRepository
 import me.lesh.chatter.stats.StatsRepository
+import me.lesh.chatter.storage.KeepingStore
 import me.lesh.chatter.storage.StorageUsage
+import me.lesh.chatter.storage.UnsavedChanges
 import me.lesh.chatter.update.UpdateRepository
 import me.lesh.chatter.upload.CAMERA_FOLDER
 import me.lesh.chatter.upload.ImageUploader
@@ -125,7 +135,6 @@ import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.snapshotFlow
 import me.lesh.chatter.ui.chat.KeyboardHeight
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -207,8 +216,23 @@ class AppContainer(
     /** Collects unreachable services so the screen can report each once. */
     val trouble = ServiceTrouble()
 
-    val settings = SettingsRepository(context.settingsStore, scope)
-    val auth = AuthRepository(context.authStore, http)
+    /** What the phone had no room for; tried again whenever the app comes on or leaves the screen. */
+    val unsaved = UnsavedChanges()
+    private val authStore = KeepingStore("auth", context.authStore, unsaved)
+    private val channelStore = KeepingStore("channels", context.channelStore, unsaved)
+    private val settingsStore = KeepingStore("settings", context.settingsStore, unsaved)
+    private val nicknameStore = KeepingStore("nicknames", context.nicknameStore, unsaved)
+    private val inboxStore = KeepingStore("inbox", context.inboxStore, unsaved)
+    private val ruleStore = KeepingStore("rules", context.ruleStore, unsaved)
+    private val statsStore = KeepingStore("stats", context.statsStore, unsaved, tellUser = false)
+    private val healthStore = KeepingStore("background_health", context.healthStore, unsaved, tellUser = false)
+    private val scheduledStore = KeepingStore("scheduled_messages", context.scheduledStore, unsaved)
+    private val savedStore = KeepingStore(SavedMessages.STORE_NAME, context.savedStore, unsaved)
+
+    val settings = SettingsRepository(settingsStore, scope)
+    /** False while a setting is only in memory, for where no toast of [unsaved] shows. */
+    val settingsSaved: Boolean get() = settingsStore.saved
+    val auth = AuthRepository(authStore, http)
     val helix = HelixApi(http) { auth.freshToken() }.also { auth.helix = it }
     val thirdParty = ThirdPartyApi(http)
     /** The picture being sent sits in the cache; what was uploaded is listed in files, not backed up. */
@@ -220,12 +244,13 @@ class AppContainer(
         cameraDir = context.cacheDir.resolve(CAMERA_FOLDER),
         ownFiles = "${context.packageName}.files",
     )
-    val uploadHistory = UploadHistory(context.filesDir.resolve("uploads"), scope)
-    val uploaders = UploaderStore(context.filesDir.resolve("uploads/uploaders.json"), scope)
+    val uploadHistory = UploadHistory(context.filesDir.resolve("uploads"), scope, unsaved)
+    val uploaders = UploaderStore(context.filesDir.resolve("uploads/uploaders.json"), scope, unsaved)
     val botCommands = BotCommands(
         BotApi(http), BotListFiles(context.cacheDir.resolve("bot-commands")), scope,
         botsOn = { settings.settings.value.botCommands },
     )
+    val twitchCommands = TwitchCommands { context.getString(it) }
     private val sevenTvApi = SevenTvApi(http)
     /** Posts for the cards that replace their links, one source per site. */
     val posts = PostRepository(
@@ -251,31 +276,33 @@ class AppContainer(
         trouble = trouble,
         ffzRoomFromEmotes = { EmoteProvider.Ffz in settings.settings.value.emoteProvidersOn },
         cosmeticsFile = SevenTvCosmeticsFile(context.cacheDir.resolve("seventv-names.json.gz")),
+        online = ::internetConfirmed,
     )
     private val cheermotes = CheermoteRepository(helix, trouble)
-    val channels = ChannelRepository(context.channelStore, helix, scope)
+    val channels = ChannelRepository(channelStore, helix, scope)
     val blocked = BlockedUsersRepository(helix, scope)
-    val nicknames = NicknameRepository(context.nicknameStore, scope)
-    val notes = NoteRepository(context.nicknameStore, scope)
-    val saved = SavedMessages(context.savedStore, scope)
-    val hiddenEmotes = HiddenEmoteRepository(context.settingsStore, scope)
-    val hiddenBadges = HiddenBadgeRepository(context.settingsStore, scope)
+    val nicknames = NicknameRepository(nicknameStore, scope)
+    val notes = NoteRepository(nicknameStore, scope)
+    val saved = SavedMessages(savedStore, scope)
+    val hiddenEmotes = HiddenEmoteRepository(settingsStore, scope)
+    val hiddenBadges = HiddenBadgeRepository(settingsStore, scope)
     /** The active account's user id; null for a guest or nobody. */
     private val activeUserId: StateFlow<String?> =
         auth.state.map { (it as? AuthState.LoggedIn)?.account?.userId }.stateIn(scope, SharingStarted.Eagerly, null)
-    val inbox = MentionInboxRepository(context.inboxStore, activeUserId, scope) { chat.windows.anyVisible.value }
-    val whisperInbox = WhisperInboxRepository(context.inboxStore, activeUserId, auth.knownUserIds, scope)
+    val inbox = MentionInboxRepository(inboxStore, activeUserId, scope) { chat.windows.anyVisible.value }
+    val whisperInbox = WhisperInboxRepository(inboxStore, activeUserId, auth.knownUserIds, scope)
     val sevenTvEditing = SevenTvEditing(
-        context.authStore, sevenTvApi, activeUserId,
+        authStore, sevenTvApi, activeUserId,
+        isActive = { it == auth.account?.userId && it !in auth.removed.value },
         channelId = { chat.rooms.id(it) },
         loadedNames = emotes::sevenTvNames,
         scope = scope,
     )
     val channelSettings = ChannelSettings(helix, { auth.account }, sevenTvEditing)
     val channelAbout = ChannelAboutSource(helix)
-    val rules = RuleRepository(context.ruleStore, scope)
-    val stats = StatsRepository(context.statsStore, scope)
-    val backgroundHealth = BackgroundHealth(context, context.healthStore, scope)
+    val rules = RuleRepository(ruleStore, scope)
+    val stats = StatsRepository(statsStore, scope)
+    val backgroundHealth = BackgroundHealth(context, healthStore, scope)
     val backup = BackupManager(settings, rules, nicknames, notes, saved, hiddenEmotes, hiddenBadges, channels)
     val changelog = ChangelogRepository(context, settings, BuildConfig.VERSION_NAME, firstStart, scope)
     /** True while Chatter saves data; see [DataSaving]. */
@@ -284,6 +311,7 @@ class AppContainer(
     val updates = UpdateRepository(http, settings, BuildConfig.VERSION_NAME, BuildConfig.UPDATE_CHECK, dataSaving.active, scope)
     // Only called once connected, when [chat] exists.
     val irc: IrcConnection = IrcConnection(socketHttp, scope, situation = ::situation) { chat.priority(it) }
+    private val connector = ChatConnector(irc, auth.state)
     val whisperSender = WhisperSender(context, helix, auth) { owner, login, userId, name, text ->
         whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
     }
@@ -291,18 +319,21 @@ class AppContainer(
     private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = {
         settings.stored().let { it.ownSevenTvStyleForOthers && BadgeProvider.SevenTv in it.badgeProviders }
     })
+    private val eventSub = EventSubClient(socketHttp, { owner -> helix.onlyWhile { auth.account?.userId == owner } }, scope)
+    private val chatNotices = AppChatNotices(context)
 
     val chat: ChatRepository = ChatRepository(
         context, irc, MessageBuilder(emotes, badges, chatters, cheermotes, ::emoteOptions), emotes, badges, cheermotes, channels,
         thirdParty, helix, auth,
-        CommandExecutor(context, helix, auth, whisperSender), AppChatNotices(context), chatters, blocked, stats,
-        rules.rules, settings.settings, scope,
+        CommandExecutor(context, helix, auth, whisperSender, blocked), chatNotices, chatNotices, chatNotices, chatters, blocked, stats,
+        rules.rules, settings.settings, eventSub.events, scope,
         onWrote = sevenTvPresence::wrote,
     )
+    private val eventSubFeeds = EventSubFeeds(eventSub, auth, chat.rooms, chat.windows, chat::priority, scope)
 
     /** Messages the user planned to send later. */
     val scheduled = ScheduledMessages(
-        PreferencesScheduledStore(context.scheduledStore), scope, ::sendScheduled, ScheduledSendAlarm(context)::set,
+        PreferencesScheduledStore(scheduledStore), scope, ::sendScheduled, ScheduledSendAlarm(context)::set,
     )
 
     // One disk cache for both loaders; two caches on one directory would corrupt it.
@@ -355,6 +386,47 @@ class AppContainer(
     val appIcons = AppIconSwitcher(context, settings, scope)
     val liveAlerts = LiveAlerts(helix, auth, channels, settings.settings, activeUserId, chat.windows.anyVisible, notifier, scope)
 
+    /** What each account loads, and what goes with it; see [AccountLifecycle]. */
+    private val accountData = object : AccountBound {
+        override fun leave() {
+            blocked.clear()
+            notifier.clearConversations()
+        }
+
+        override fun enter(userId: String?, loads: CoroutineScope) {
+            chat.resync()
+            loads.launch { emotes.loadGlobal() }
+            loads.launch { badges.retryMissing() }
+            if (userId != null) loads.launch { channels.refreshUsers(channels.currentChannels()) }
+        }
+
+        override fun loadFor(userId: String, loads: CoroutineScope) {
+            loads.launch { emotes.loadTwitchUserEmotes(userId) }
+            loads.launch { blocked.load(userId) }
+        }
+
+        override fun loggedOut() {
+            chat.reset()
+            emotes.clear()
+            blocked.clear()
+            notifier.clearConversations()
+        }
+
+        override suspend fun forget(userIds: Set<String>) {
+            inbox.forget(userIds)
+            whisperInbox.forget(userIds)
+            sevenTvEditing.forget(userIds)
+        }
+
+        override suspend fun adoptOwnerless(userIds: List<String>) {
+            inbox.adoptOwnerless(userIds)
+            whisperInbox.adoptOwnerless(userIds)
+        }
+    }
+
+    /** Logins, logouts, account switches and token renewals, for everything bound to an account. */
+    internal val accountLifecycle = AccountLifecycle(auth, connector, irc.state, accountData, scope)
+
     /** Gemini Nano, for the catch-up summary (beta). */
     val onDeviceModel = OnDeviceModel(context)
     private val assistantAccess = AssistantAccess(context)
@@ -384,12 +456,6 @@ class AppContainer(
                 badges.enabled = it.badgeProviders
                 badges.ffzChannelBadges = it.ffzChannelBadges
             }
-        }
-        // Known only once the accounts are read; before that every 7TV login would look orphaned.
-        scope.launch {
-            combine(auth.state, auth.knownUserIds) { state, ids -> ids.takeIf { state != AuthState.Loading } }
-                .filterNotNull()
-                .collect { sevenTvEditing.keepOnly(it) }
         }
         // A provider switched on is loaded now; one switched off is no longer waited for.
         scope.launch {
@@ -425,6 +491,19 @@ class AppContainer(
                 .drop(1)
                 .collect { (upright, sideways) -> settings.setKeyboardHeights(upright, sideways) }
         }
+        // Back from making room, or about to be ended by Android.
+        scope.launch { chat.windows.anyVisible.collect { unsaved.retry() } }
+        scope.launch(Dispatchers.Main) {
+            var toldAt: Long? = null
+            unsaved.failures.collect {
+                val now = SystemClock.elapsedRealtime()
+                // Every change fails until there is room again, also those the app makes by itself.
+                if (!chat.windows.anyVisible.value || toldAt?.let { now - it < NOT_SAVED_TOLD_EVERY_MS } == true) return@collect
+                toldAt = now
+                // A toast, as it shows over every screen: the settings have no place for messages.
+                Toast.makeText(context, R.string.error_not_saved, Toast.LENGTH_LONG).show()
+            }
+        }
         // The wait may have stood still while the phone slept.
         scope.launch { chat.windows.anyVisible.collect { if (it) scheduled.wakeUp() } }
         // With Chatter open the input shows it; in the background only a notification can.
@@ -435,6 +514,7 @@ class AppContainer(
             withContext(Dispatchers.IO) { badges.restoreCosmetics() }
             sevenTvLive.start()
         }
+        eventSubFeeds.start()
         shortcuts.start()
         appIcons.start()
         liveAlerts.start()
@@ -455,7 +535,8 @@ class AppContainer(
         scope.launch {
             chat.inboxMentions.collect { m ->
                 AppLog.d("Chat", "Mention in ${AppLog.channel(m.item.channel)}${if (m.seen) ", seen on screen" else ""}")
-                m.owner?.let { inbox.add(m.item, read = m.seen, account = it) }
+                // Not for an account removed while the mention was on its way.
+                m.owner?.takeIf { it in auth.knownUserIds.value }?.let { inbox.add(m.item, read = m.seen, account = it) }
             }
         }
         // A whisper already names its account; the active one may have changed since it arrived.
@@ -469,83 +550,32 @@ class AppContainer(
             channels.loadCache()
             auth.restore()
             DevLogin.logInIfWaiting(context.filesDir, auth)
-            // Collected after restore(), so the list is the real one. Inbox and whispers of
-            // accounts that are gone (logged out, ended by Twitch, key lost) are dropped; accounts
-            // the keystore could not read at start still count.
-            auth.knownUserIds.collect { ids ->
-                inbox.keepOnly(ids)
-                whisperInbox.keepOnly(ids)
-            }
+            accountLifecycle.adoptOwnerlessData()
         }
+        accountLifecycle.start()
+        // The user did not ask for this. Without a word the app would go quiet, or write as the
+        // other account.
         scope.launch {
-            var userId: String? = null
-            auth.state.collect { state ->
-                when (state) {
-                    is AuthState.LoggedIn -> {
-                        // Also after every token refresh, to hand the new token to the connection.
-                        connect()
-                        if (state.account.userId != userId) {
-                            // An account switch: the loaded block list, mentions and whispers
-                            // belong to the previous account.
-                            if (userId != null) {
-                                blocked.clear()
-                                notifier.clearConversations()
-                            }
-                            userId = state.account.userId
-                            chat.resync()
-                            launch { emotes.loadGlobal() }
-                            launch { badges.retryMissing() }
-                            launch { emotes.loadTwitchUserEmotes(state.account.userId) }
-                            launch { channels.refreshUsers(channels.currentChannels()) }
-                            launch { blocked.load(state.account.userId) }
-                        }
+            auth.loginEnded.collect { ended ->
+                val active = auth.account
+                when {
+                    active == null -> {
+                        notifier.clearLoginEnded()
+                        notifier.notifyNotListening(R.string.notif_not_listening_login)
                     }
-                    AuthState.Guest -> {
-                        // Only reachable from the login screen, so there is no account state to
-                        // undo.
-                        userId = null
-                        connect()
-                        chat.resync()
-                        launch { emotes.loadGlobal() }
-                        launch { badges.retryMissing() }
-                    }
-                    AuthState.LoggedOut -> {
-                        userId = null
-                        irc.disconnect()
-                        chat.reset()
-                        emotes.clear()
-                        blocked.clear()
-                        notifier.clearConversations()
-                    }
-                    AuthState.Loading -> Unit
-                }
-            }
-        }
-        // Renews the access token shortly before it expires.
-        scope.launch {
-            auth.state.collectLatest { state ->
-                if (state is AuthState.LoggedIn && state.account.refreshToken != null) {
-                    delay((state.account.expiresAt - System.currentTimeMillis() - 10 * 60_000L).coerceAtLeast(0))
-                    auth.refresh(state.account)
+                    // In the app LoginEndedSheet says it.
+                    !chat.windows.appVisible -> notifier.notifyLoginEnded(ended.name, active.name)
                 }
             }
         }
         scope.launch {
-            irc.state.collect { state ->
-                if (state == ConnectionState.AuthFailed) {
-                    // Usually an expired or revoked token: refresh and reconnect. Without a refresh
-                    // token (WebView login), or if Twitch rejects it, refresh() logs out.
-                    val acc = auth.account
-                    if (acc != null && auth.refresh(acc)) {
-                        auth.account?.let { irc.connect(it.login, it.token) }
-                        delay(5_000)
-                        if (irc.state.value == ConnectionState.AuthFailed) auth.logout(expired = true)
-                    }
-                    // The user did not ask for this logout; without a notification the app would
-                    // just go quiet.
-                    if (auth.account == null) notifier.notifyNotListening(R.string.notif_not_listening_login)
-                }
-            }
+            auth.ended.map { list -> list.any { !it.seen } }.distinctUntilChanged().drop(1).filter { !it }
+                .collect { notifier.clearLoginEnded() }
+        }
+        // Connected means the network is back, even one Android never confirms. What failed without
+        // it is fetched now instead of when the app is next opened.
+        scope.launch {
+            irc.state.collect { if (it == ConnectionState.Connected) launch { badges.retryMissing() } }
         }
         // Lists that failed at start are retried when the app comes back; without the global set
         // there are no badges at all. Loaded data is left alone.
@@ -584,14 +614,8 @@ class AppContainer(
         watchPhoneState()
     }
 
-    /** Opens the chat connection for an account or a guest. Safe to call repeatedly. */
-    fun connect() {
-        when (val state = auth.state.value) {
-            is AuthState.LoggedIn -> irc.connect(state.account.login, state.account.token)
-            AuthState.Guest -> irc.connectAnonymously()
-            AuthState.LoggedOut, AuthState.Loading -> Unit
-        }
-    }
+    /** Opens the chat connection for an account or a guest, also after the user closed it. Safe to call repeatedly. */
+    fun connect() = connector.connect()
 
     /**
      * Sends a reply typed into a notification. The broadcast may have started the process, so this
@@ -605,7 +629,7 @@ class AppContainer(
             connect()
             chat.rooms.ready.first { channel in it }
         } != null
-        return ready && auth.account?.userId == account && chat.send(channel, text, replyTo = null) == SendResult.Ok
+        return ready && chat.send(channel, text, replyTo = null, account = account) == SendResult.Ok
     }
 
     /**
@@ -613,20 +637,20 @@ class AppContainer(
      * the alarm may have started the process, so otherwise it waits a moment like
      * [sendFromNotification].
      */
-    private suspend fun sendScheduled(message: ScheduledMessage): SendResult {
+    private suspend fun sendScheduled(message: ScheduledMessage, maxWaitMs: Long): SendResult {
         val replyTo = message.reply?.toItem()
         if (auth.account?.userId == message.account && message.channel in chat.rooms.ready.value) {
-            return chat.send(message.channel, message.text, replyTo, sendId = message.id)
+            return chat.send(message.channel, message.text, replyTo, sendId = message.id, account = message.account)
         }
-        val ready = withTimeoutOrNull(NOTIFICATION_SEND_TIMEOUT_MS) {
+        val ready = withTimeoutOrNull(maxWaitMs) {
             auth.state.first { it is AuthState.LoggedIn }
             if (auth.account?.userId != message.account) return@withTimeoutOrNull false
             connect()
             chat.rooms.ready.first { message.channel in it }
             true
         } == true
-        if (!ready || auth.account?.userId != message.account) return SendResult.NotConnected
-        return chat.send(message.channel, message.text, replyTo, sendId = message.id)
+        if (!ready) return SendResult.NotConnected
+        return chat.send(message.channel, message.text, replyTo, sendId = message.id, account = message.account)
     }
 
     /**
@@ -642,10 +666,16 @@ class AppContainer(
         if (auth.account?.userId != account) {
             return WhisperResult(sent = false, message = context.getString(R.string.notif_reply_other_account))
         }
-        return whisperSender.send(login, userId, text)
+        return whisperSender.send(login, userId, text, account)
     }
 
-    fun disconnect() = irc.disconnect()
+    /** Like [connect], but leaves the connection closed when the user closed it. */
+    fun connectUnlessClosedByUser() = connector.connectUnlessClosedByUser()
+
+    fun disconnect() = connector.disconnect()
+
+    /** Closes the chat connection until the app, a reply or a planned message opens it again. */
+    fun closeByUser() = connector.closeByUser()
 
     /**
      * Android's battery saver. While it is on, emotes are drawn as stills regardless of the
@@ -695,6 +725,12 @@ class AppContainer(
         )
     }
 
+    /** Whether Android checked that the current network reaches the internet, not just that there is one. */
+    private fun internetConfirmed(): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
     private fun registerNetworkCallback() {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         var lastNetwork: String? = null
@@ -709,6 +745,7 @@ class AppContainer(
             logNetwork(caps)
             irc.setNetwork(up = network != null, validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
             sevenTvEvents.setNetwork(up = network != null)
+            eventSub.setNetwork(up = network != null)
         }
         tellChat(cm.activeNetwork)
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -724,6 +761,7 @@ class AppContainer(
                 logNetwork(caps)
                 irc.setNetwork(up = true, validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                 sevenTvEvents.setNetwork(up = true)
+                eventSub.setNetwork(up = true)
                 dataSaving.networkChanged()
             }
         })
@@ -733,6 +771,9 @@ class AppContainer(
         /** First retry delay for an unreachable provider, and the ceiling it doubles up to. */
         const val EMOTE_RETRY_FIRST_MS = 30_000L
         const val EMOTE_RETRY_MAX_MS = 5 * 60_000L
+
+        /** How long after saying that nothing can be saved it is not said again. */
+        const val NOT_SAVED_TOLD_EVERY_MS = 60_000L
 
         /** How long a notification reply waits for login and join. */
         const val NOTIFICATION_SEND_TIMEOUT_MS = 15_000L

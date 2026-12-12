@@ -76,7 +76,7 @@ import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.ui.pill.StatusPill
 import me.lesh.chatter.upload.UploadTarget
 
-/** Room the message keeps for a link not uploaded yet; kappa.lol's are about 25 characters. */
+/** Room the message keeps for a link not uploaded yet; nuuls.com's are about 30 characters. */
 private const val LINK_ROOM = 40
 
 /**
@@ -105,8 +105,10 @@ fun SendPictureScreen(vm: MainViewModel) {
     }
     // A key changed under Settings, or the site was removed there meanwhile.
     LaunchedEffect(targets) {
-        val now = targets.firstOrNull { it.id == sender.uploader?.id } ?: targets.firstOrNull()
-        if (now != null && now != sender.uploader) sender.selectUploader(now)
+        // Null while the site of a restored picture is looked up, which finds the current one itself.
+        val chosen = sender.uploader ?: return@LaunchedEffect
+        val now = vm.uploaderOrDefault(chosen.id)
+        if (now != null && now != chosen) sender.selectUploader(now)
     }
     BackHandler { if (sender.isBusy) sender.cancel() else sender.close() }
 
@@ -194,13 +196,13 @@ fun SendPictureScreen(vm: MainViewModel) {
                     }
                     InputBar(
                         value = sender.text,
-                        onValueChange = vm::onPictureTextChange,
+                        onValueChange = vm.autocomplete::onPictureTextChange,
                         // Offline the picture would be uploaded for a message that cannot go out.
-                        enabled = sender.channel != null && !sender.isBusy && connection == ConnectionState.Connected,
+                        enabled = sender.canSend && connection == ConnectionState.Connected,
                         replyTo = null,
                         suggestions = sender.suggestions,
                         imageLoader = vm.imageLoader,
-                        onSuggestion = vm::applyPictureSuggestion,
+                        onSuggestion = vm.autocomplete::applyPictureSuggestion,
                         onCancelReply = null,
                         emotePicker = { modifier, settled ->
                             ChannelEmotePicker(
@@ -208,8 +210,8 @@ fun SendPictureScreen(vm: MainViewModel) {
                                 sender.channel,
                                 modifier,
                                 settled,
-                                onPick = { vm.insertInto(sender, it.name) },
-                                onPickEmoji = { vm.insertInto(sender, it.value) },
+                                onPick = { vm.autocomplete.insertIntoPicture(it.name) },
+                                onPickEmoji = { vm.autocomplete.insertIntoPicture(it.value) },
                             )
                         },
                         onSend = sender::send,
@@ -270,6 +272,7 @@ fun SendPictureScreen(vm: MainViewModel) {
     if (addingChannel) {
         AddChannelSheet(
             search = vm::searchChannels,
+            loadModerated = vm::moderatedChannelsToAdd,
             imageLoader = vm.imageLoader,
             onAdd = vm::addChannel,
             onDismiss = { addingChannel = false },

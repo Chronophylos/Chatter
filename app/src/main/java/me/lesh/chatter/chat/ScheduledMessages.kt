@@ -1,11 +1,11 @@
 package me.lesh.chatter.chat
 
-import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.decodeStored
+import me.lesh.chatter.storage.KeepingStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -51,18 +52,28 @@ data class ScheduledMessage(
 interface ScheduledStore {
     val messages: Flow<List<ScheduledMessage>>
 
+    /** Saves [change], or keeps it in memory until it can be saved; see [KeepingStore]. */
     suspend fun update(change: (List<ScheduledMessage>) -> List<ScheduledMessage>)
+
+    /** Saves [change] or throws [IOException], without keeping it in memory; see [KeepingStore.updateSaved]. */
+    suspend fun updateSaved(change: (List<ScheduledMessage>) -> List<ScheduledMessage>)
 }
 
-class PreferencesScheduledStore(private val store: DataStore<Preferences>) : ScheduledStore {
+class PreferencesScheduledStore(private val store: KeepingStore) : ScheduledStore {
     override val messages: Flow<List<ScheduledMessage>> = store.data.map { decode(it[KEY]).orEmpty() }
 
     override suspend fun update(change: (List<ScheduledMessage>) -> List<ScheduledMessage>) {
-        store.edit { p ->
-            // Never writes over a list it cannot read; see decodeStored.
-            val all = decode(p[KEY]) ?: return@edit
-            p[KEY] = AppJson.encodeToString(change(all))
-        }
+        store.updateData { changed(it, change) }
+    }
+
+    override suspend fun updateSaved(change: (List<ScheduledMessage>) -> List<ScheduledMessage>) {
+        store.updateSaved { changed(it, change) }
+    }
+
+    private fun changed(stored: Preferences, change: (List<ScheduledMessage>) -> List<ScheduledMessage>): Preferences {
+        // Never writes over a list it cannot read; see decodeStored.
+        val all = decode(stored[KEY]) ?: return stored
+        return stored.toMutablePreferences().apply { this[KEY] = AppJson.encodeToString(change(all)) }.toPreferences()
     }
 
     private companion object {
@@ -82,11 +93,17 @@ class PreferencesScheduledStore(private val store: DataStore<Preferences>) : Sch
  * A message is marked as sending before it goes out and taken off the list once it went, so it is
  * never sent twice and never lost to the process ending in between. One that cannot go out is
  * marked as failed, and one Twitch refuses right after ([onRefused]) comes back as failed.
+ *
+ * The sending mark has to be on the phone before the message goes out: kept in memory only, e.g.
+ * with the storage full, a restart would send the message again. When it cannot be saved the
+ * message stays planned and is tried again a minute later, until it is too late to go out
+ * ([MISSED_AFTER_MS]). Only then is it marked as failed, as a restart would not send it either.
  */
 class ScheduledMessages(
     private val store: ScheduledStore,
     private val scope: CoroutineScope,
-    private val deliver: suspend (ScheduledMessage) -> SendResult,
+    /** Sends one message, waiting at most [maxWaitMs] for the login and the channel. */
+    private val deliver: suspend (ScheduledMessage, maxWaitMs: Long) -> SendResult,
     private val alarm: (wakeAt: Long?) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
@@ -96,15 +113,21 @@ class ScheduledMessages(
     /** Messages that did not go out, as they fail. */
     val failures: SharedFlow<ScheduledMessage> = _failures
 
-    private val nextDue: Flow<Long?> = messages
-        .map { all -> all.filter { !it.failed && !it.sending }.minOfOrNull { it.sendAt } }
-        .distinctUntilChanged()
+    /** No try before this (epoch ms), after the sending mark could not be saved. */
+    private val retryAt = MutableStateFlow(0L)
+
+    private val nextDue: Flow<Long?> = combine(messages, retryAt) { all, retry ->
+        all.filter { !it.failed && !it.sending }.minOfOrNull { it.sendAt }?.coerceAtLeast(retry)
+    }.distinctUntilChanged()
 
     private val wakeUps = MutableStateFlow(0)
     private val sending = Mutex()
 
-    /** Messages sent in the last moments by their id, and when, in case Twitch refuses one. */
-    private val justSent = HashMap<String, Pair<ScheduledMessage, Long>>()
+    /** [sentAt] is null while it goes out. */
+    private class Outgoing(val message: ScheduledMessage, val sentAt: Long?)
+
+    /** Messages going out or sent in the last moments by their id, in case Twitch refuses one. */
+    private val refusable = HashMap<String, Outgoing>()
 
     fun start() {
         scope.launch {
@@ -132,14 +155,21 @@ class ScheduledMessages(
     }
 
     /**
-     * Takes [id] off the list; null if it is gone already, e.g. sent a moment ago, or going out
-     * right now.
+     * Takes [id] off the list; null if it is gone already, e.g. sent a moment ago, going out right
+     * now, or if that cannot be saved.
      */
     suspend fun take(id: String): ScheduledMessage? {
         var taken: ScheduledMessage? = null
-        store.update { all ->
-            taken = all.firstOrNull { it.id == id && !it.sending }
-            if (taken == null) all else all.filterNot { it.id == id }
+        try {
+            store.updateSaved { all ->
+                taken = all.firstOrNull { it.id == id && !it.sending }
+                if (taken == null) all else all.filterNot { it.id == id }
+            }
+        } catch (e: IOException) {
+            // Taken in memory only, it would still go out after a restart. It stays on the list
+            // instead, and the store tells the user it cannot save.
+            AppLog.w(TAG, "Could not save a planned message as taken back, it stays planned", e)
+            return null
         }
         return taken
     }
@@ -148,22 +178,35 @@ class ScheduledMessages(
     suspend fun sendDue() = sending.withLock {
         val at = now()
         var due = emptyList<ScheduledMessage>()
-        store.update { all ->
-            due = all.filter { !it.failed && !it.sending && it.sendAt <= at }
-            val dueIds = due.mapTo(HashSet()) { it.id }
-            all.map { if (it.id in dueIds) it.copy(sending = true) else it }
+        try {
+            store.updateSaved { all ->
+                due = all.filter { !it.failed && !it.sending && it.sendAt <= at }
+                val dueIds = due.mapTo(HashSet()) { it.id }
+                all.map { if (it.id in dueIds) it.copy(sending = true) else it }
+            }
+        } catch (e: IOException) {
+            val (late, onTime) = due.partition { at - it.sendAt > MISSED_AFTER_MS }
+            AppLog.w(TAG, "Could not save ${due.size} planned messages as sending, ${onTime.size} wait for another try", e)
+            failListed(late.mapTo(HashSet()) { it.id })
+            if (onTime.isNotEmpty()) retryAt.value = at + RETRY_MS
+            return@withLock
         }
         due.sortedBy { it.sendAt }.forEach { message ->
             // Hours late, e.g. after the phone was off, it would no longer fit the chat.
-            val result = if (at - message.sendAt > MISSED_AFTER_MS) null else deliver(message)
-            if (result == SendResult.Ok) {
-                store.update { all -> all.filterNot { it.id == message.id } }
-                synchronized(justSent) {
+            if (at - message.sendAt > MISSED_AFTER_MS) return@forEach fail(message)
+            // Before it goes out: Twitch can refuse it while the list is still being written.
+            synchronized(refusable) { refusable[message.id] = Outgoing(message, sentAt = null) }
+            val waited = (now() - at).coerceAtLeast(0)
+            if (deliver(message, (MAX_WAIT_MS - waited).coerceAtLeast(0)) == SendResult.Ok) {
+                synchronized(refusable) {
                     val sentAt = now()
-                    justSent.values.removeAll { (_, at) -> sentAt - at > REFUSAL_WINDOW_MS }
-                    justSent[message.id] = message to sentAt
+                    refusable.values.removeAll { it.sentAt != null && sentAt - it.sentAt > REFUSAL_WINDOW_MS }
+                    refusable.computeIfPresent(message.id) { _, _ -> Outgoing(message, sentAt) }
                 }
+                // One refused already is no longer sending and stays, for the user to see.
+                store.update { all -> all.filterNot { it.id == message.id && it.sending } }
             } else {
+                synchronized(refusable) { refusable.remove(message.id) }
                 fail(message)
             }
         }
@@ -171,9 +214,9 @@ class ScheduledMessages(
 
     /** Twitch refused a message; if it was a planned one sent just now, it comes back as failed. */
     fun onRefused(refusal: Refusal) {
-        val (message, sentAt) = synchronized(justSent) { justSent.remove(refusal.sendId) } ?: return
-        if (now() - sentAt > REFUSAL_WINDOW_MS) return
-        scope.launch { fail(message) }
+        val refused = synchronized(refusable) { refusable.remove(refusal.sendId) } ?: return
+        if (refused.sentAt != null && now() - refused.sentAt > REFUSAL_WINDOW_MS) return
+        scope.launch { fail(refused.message) }
     }
 
     /** Marks the messages a process ended in the middle of sending as failed; see [ScheduledMessage.sending]. */
@@ -186,9 +229,20 @@ class ScheduledMessages(
         interrupted.forEach { _failures.tryEmit(it) }
     }
 
+    /** Marks [ids] as failed in one write, where they are still on the list: one taken back stays gone. */
+    private suspend fun failListed(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        var failed = emptyList<ScheduledMessage>()
+        store.update { all ->
+            failed = all.filter { it.id in ids }
+            if (failed.isEmpty()) all else all.map { if (it.id in ids) it.copy(sending = false, failed = true) else it }
+        }
+        failed.forEach { _failures.tryEmit(it) }
+    }
+
     /**
-     * Marks [message] as failed where it is still on the list (it could not go out), or puts it
-     * back as failed after it left the list as sent (Twitch refused it).
+     * Marks [message] as failed where it is still on the list, or puts it back as failed after it
+     * left the list as sent (Twitch refused it).
      */
     private suspend fun fail(message: ScheduledMessage) {
         store.update { all ->
@@ -201,8 +255,19 @@ class ScheduledMessages(
     }
 
     companion object {
+        private const val TAG = "ScheduledMessages"
+
         /** Later than this, a message is not sent but marked as failed. */
         const val MISSED_AFTER_MS = 15 * 60_000L
+
+        /**
+         * How long the messages due together wait for the connection, all in all. The alarm's
+         * broadcast stays open meanwhile, and Android gives it 60 seconds.
+         */
+        const val MAX_WAIT_MS = 15_000L
+
+        /** How long to wait before marking a message as sending again, after that could not be saved. */
+        const val RETRY_MS = 60_000L
 
         /** Twitch answers within a second; the composer waits as long for its own messages. */
         private const val REFUSAL_WINDOW_MS = 10_000L

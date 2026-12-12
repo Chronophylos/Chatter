@@ -1,6 +1,10 @@
 package me.lesh.chatter.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
@@ -17,8 +21,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateContentSize
@@ -31,12 +33,9 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,14 +47,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -64,25 +61,20 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SelectableDropdownMenuItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -108,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -115,13 +108,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.MutatePriority
@@ -136,7 +126,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -145,9 +134,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -165,20 +151,15 @@ import me.lesh.chatter.R
 import me.lesh.chatter.channels.ChannelInfo
 import me.lesh.chatter.chat.ArgumentHint
 import me.lesh.chatter.chat.Bot
-import me.lesh.chatter.chat.BotSuggestion
 import me.lesh.chatter.chat.UsageForm
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.ChatModes
 import me.lesh.chatter.chat.ChatRestriction
 import me.lesh.chatter.chat.Penalty
 import me.lesh.chatter.chat.RoomState
-import me.lesh.chatter.chat.SavedMessage
-import me.lesh.chatter.chat.ScheduledMessage
-import me.lesh.chatter.chat.Snippet
 import me.lesh.chatter.chat.SendLimits
 import me.lesh.chatter.ui.Suggestion
 import me.lesh.chatter.ui.channels.ChannelAvatar
-import me.lesh.chatter.ui.channels.formatMinutes
 import me.lesh.chatter.ui.theme.readableNameColor
 import me.lesh.chatter.ui.theme.isAppInDarkTheme
 import me.lesh.chatter.ui.inbox.PersonAvatar
@@ -242,11 +223,15 @@ import androidx.compose.ui.geometry.Size
  *
  * With [suggestionsOverChat] the suggestions take no room: they slide up above the input, over
  * the chat, so a chat that makes room for the input does not move while typing. A bot command's
- * hint sits right on the input, below the suggestions, and can be pulled down behind it for the
- * rest of that command; only its edge then shows, and takes room.
+ * hint sits right on the input, below the suggestions and a reply, and can be pulled down behind it
+ * for the rest of that command; only its edge then shows, and takes room.
  *
  * [attachedLength] is what the message gets on top of the typed text, like a picture's link: it
  * counts towards Twitch's limit, and the message may go out without text.
+ *
+ * Without the chat [connected] the input stays usable and only the send button shows it, by a
+ * cloud: a message sent then waits for the connection, with a ring around the button while
+ * [sending]. The button pops once the connection is back, so the user sees they can send again.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -288,6 +273,8 @@ fun InputBar(
     tuckedHint: String? = null,
     onTuckedHint: (command: String?, forDraft: Int) -> Unit = { _, _ -> },
     draftShown: Int = 0,
+    connected: Boolean = true,
+    sending: Boolean = false,
 ) {
     val stripe = buildStripe && BuildStripe.offered
     val choosing = sendChannels.size > 1 && sendChannel != null
@@ -356,63 +343,41 @@ fun InputBar(
     val typed = value.text.isNotEmpty() || attachedLength > 0
     val waiting = sendLater?.waiting.orEmpty()
     val offersMenu = !typed || sendLater != null
-    // Offline the planned messages can still be dropped before they go out on reconnecting.
+    // Without a channel to write in, the planned messages can still be dropped.
     val menuUsable = enabled || waiting.isNotEmpty()
     val scope = rememberCoroutineScope()
-    // One panel at a time above the input, so the chat keeps its room.
-    var openPanel by remember { mutableStateOf<InputPanel?>(null) }
-    val menuOpen = openPanel == InputPanel.Menu
+    val panels = rememberInputPanels()
     val menuAnchor = remember { MenuAnchor() }
     var menuOrigin by remember { mutableStateOf(Offset.Unspecified) }
-    // Not state: counts the menu's openings, so a list still loading for an earlier one is dropped.
-    val menuOpenings = remember { intArrayOf(0) }
-    val recentOpen = openPanel == InputPanel.RecentlySent
-    val savedOpen = openPanel == InputPanel.Saved
-    val modesOpen = openPanel == InputPanel.ChatModes
-    val scheduledOpen = openPanel == InputPanel.Scheduled
-    var recent by remember { mutableStateOf(emptyList<String>()) }
-    val openRecent = {
-        // Loaded before opening, so the panel unfolds at its final height; unless the menu was
-        // closed meanwhile.
-        val opening = menuOpenings[0]
-        scope.launch {
-            val loaded = recentlySent()
-            if (openPanel == InputPanel.Menu && menuOpenings[0] == opening) {
-                recent = loaded
-                openPanel = InputPanel.RecentlySent
-            }
-        }
-        Unit
-    }
     // Typing changes or takes away the menu, and what the panels show belongs to the channel the
     // input sends to.
-    LaunchedEffect(typed) { openPanel = null }
+    LaunchedEffect(typed) { panels.close() }
     LaunchedEffect(offersMenu, menuUsable) {
-        if (openPanel != null && (!offersMenu || !menuUsable)) openPanel = null
+        if (!offersMenu || !menuUsable) panels.close()
     }
     LaunchedEffect(enabled) {
-        if (!enabled && (recentOpen || savedOpen || modesOpen)) openPanel = null
+        if (!enabled) panels.closeIfOpen(InputPanel.RecentlySent, InputPanel.Saved, InputPanel.ChatModes)
     }
-    LaunchedEffect(sendChannel) { openPanel = null }
+    LaunchedEffect(sendChannel) { panels.close() }
     val offersModes = chatModes != null
     LaunchedEffect(offersModes) {
-        if (modesOpen && !offersModes) openPanel = null
+        if (!offersModes) panels.closeIfOpen(InputPanel.ChatModes)
     }
     LaunchedEffect(waiting.isEmpty()) {
-        if (scheduledOpen && waiting.isEmpty()) openPanel = null
+        if (waiting.isEmpty()) panels.closeIfOpen(InputPanel.Scheduled)
     }
     NavigationBackHandler(
         state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
-        isBackEnabled = openPanel != null,
-        onBackCompleted = { openPanel = null },
+        isBackEnabled = panels.open != null,
+        onBackCompleted = panels::close,
     )
     // Not on the dots, which toggle on their own.
     val tapWatch = LocalTapWatch.current
-    if (menuOpen && tapWatch != null) {
+    if (panels.menuOpen && tapWatch != null) {
         DisposableEffect(tapWatch) {
             val closeUnlessOnMenu = { inWindow: Offset ->
                 val input = menuAnchor.input?.takeIf { it.isAttached }
-                if (input == null || !menuAnchor.onMenuOrDots(input.windowToLocal(inWindow))) openPanel = null
+                if (input == null || !menuAnchor.onMenuOrDots(input.windowToLocal(inWindow))) panels.close()
             }
             tapWatch.onDown = closeUnlessOnMenu
             onDispose { if (tapWatch.onDown === closeUnlessOnMenu) tapWatch.onDown = null }
@@ -428,10 +393,16 @@ fun InputBar(
     // The hint showing: the field's swipes move it and its edge takes room. One on its way out, while
     // another comes, has no say, so it can neither tuck the new one nor take its room.
     var activeHint by remember { mutableStateOf<HintPull?>(null) }
-    // Not state: how much of the hint takes room, in px, written while the hint is measured, which
-    // happens before the overlay around it reads it.
+    // Not state: how much of the hint takes room and how much shows, in px, written while the hint
+    // is measured, which happens before the layout around the overlay reads it.
     val hintKept = remember { intArrayOf(0) }
-    val keepForHint = { pull: HintPull, px: Int -> if (activeHint == null || activeHint === pull) hintKept[0] = px }
+    val hintShown = remember { intArrayOf(0) }
+    val measuredHint = { pull: HintPull, kept: Int, shown: Int ->
+        if (activeHint == null || activeHint === pull) {
+            hintKept[0] = kept
+            hintShown[0] = shown
+        }
+    }
     val motion = MaterialTheme.motionScheme
     val hintSpec = motion.defaultSpatialSpec<Float>()
     val tuckHint = { pull: HintPull, down: Boolean ->
@@ -478,144 +449,35 @@ fun InputBar(
             }
         }
     }
-    // Joined to the field it grows out of it, unless a reply or a planned time sits between.
-    val hintJoined = replyTo == null && plannedTime == null && waiting.none { it.failed }
     // Not state: only read while measuring, where the reply is measured before the column around it.
     val replyHeight = remember { intArrayOf(0) }
-    val covered = if (onCoveredHeight == null) Modifier else Modifier.onSizeChanged { onCoveredHeight(it.height - replyHeight[0]) }
-    // No bar of its own: the input sits on the chat background.
-    // Around the whole input, so the field can lie over a chip growing into the hint, whose lower
-    // edge runs on behind it.
-    SharedTransitionLayout(modifier.then(covered).onGloballyPositioned { menuAnchor.input = it }) {
+    // Read by the gap the suggestions leave for them, which this measures again on a change.
+    val panelsAndReplyHeight = remember { mutableIntStateOf(0) }
+    val panelsAndReply = @Composable {
         Column {
-            GrowingFromDots(menuOpen, menuOrigin, menuOverChat) {
-                // Its entries still take taps while it shrinks away, so each checks it is still open.
-                InputMenu(
-                    onPickPicture = onPickPicture?.let { pick ->
-                        { if (openPanel == InputPanel.Menu) { openPanel = null; pick() } }
-                    }.takeIf { !typed && enabled },
-                    onTakePhoto = onTakePhoto?.let { take ->
-                        { if (openPanel == InputPanel.Menu) { openPanel = null; take() } }
-                    }.takeIf { !typed && enabled },
-                    onRecentlySent = { if (openPanel == InputPanel.Menu) openRecent() }.takeIf { !typed && enabled },
-                    onSaved = { if (openPanel == InputPanel.Menu) openPanel = InputPanel.Saved }.takeIf { saved != null && !typed && enabled },
-                    onChatModes = { if (openPanel == InputPanel.Menu) openPanel = InputPanel.ChatModes }.takeIf { offersModes && !typed && enabled },
-                    onSendLater = { if (openPanel == InputPanel.Menu) { openPanel = null; chooseTime() } }.takeIf { sendLater != null && enabled },
-                    scheduled = waiting.size,
-                    onScheduled = { if (openPanel == InputPanel.Menu) openPanel = InputPanel.Scheduled },
-                    modifier = Modifier.onGloballyPositioned { menuAnchor.menu = it },
-                )
+            AnimatedVisibility(panels.open == InputPanel.RecentlySent) {
+                RecentlySentPanel(panels.recent, onPick = { panels.close(); onReuseSent(it) }, onClose = panels::close)
             }
-            if (suggestionsOverChat) {
-                // Taken along into what is shown, so a hint on its way out stays tucked and keeps the
-                // draft it belongs to.
-                val above = CommandOverlay(argumentHint, suggestions, hintTucked, draftShown)
-                    .takeIf { argumentHint != null || suggestions.isNotEmpty() }
-                RisingFromInput(above, Modifier.takingNoHeightBut { hintKept[0] }) { overlay ->
-                    // Going from typing a command's name to its arguments, its chip grows into the
-                    // hint, and shrinks back when the space is taken away again.
-                    AnimatedContent(
-                        targetState = overlay,
-                        contentKey = { (hint) -> hint?.command?.lowercase() },
-                        contentAlignment = Alignment.BottomCenter,
-                        transitionSpec = {
-                            fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using
-                                SizeTransform(clip = false) { _, _ -> spring(MORPH_BOUNCE, MORPH_STIFFNESS) }
-                        },
-                        label = "command-hint",
-                    ) { (hint, shown, tucked, draft) ->
-                        // The one coming lies whole in the outline as it changes: fading the two into
-                        // each other let the chat show through. The one going is gone once the other
-                        // shows, so none of it peeks out below.
-                        val coming = transition.targetState == EnterExitState.Visible
-                        // On the same spring as the outline, so the corners turn from the one's into
-                        // the other's along the way instead of jumping at the end; both sides cut alike.
-                        val present = transition.animateFloat({ spring(MORPH_BOUNCE, MORPH_STIFFNESS) }, label = "morph") {
-                            if (it == EnterExitState.Visible) 1f else 0f
-                        }
-                        val intoHint = remember(present) { MorphClip { lerp(CHIP_CORNER, HINT_CORNER, present.value) } }
-                        val intoChip = remember(present) { MorphClip { lerp(HINT_CORNER, CHIP_CORNER, present.value) } }
-                        val morph = @Composable { command: String, resizeMode: SharedTransitionScope.ResizeMode, enter: EnterTransition, exit: ExitTransition, clip: MorphClip ->
-                            Modifier.sharedBounds(
-                                rememberSharedContentState("command:" + command.lowercase()),
-                                animatedVisibilityScope = this,
-                                enter = enter,
-                                exit = exit,
-                                boundsTransform = { _, _ -> spring(MORPH_BOUNCE, MORPH_STIFFNESS) },
-                                resizeMode = resizeMode,
-                                clipInOverlayDuringTransition = clip,
-                                zIndexInOverlay = if (coming) 1f else 0f,
-                            )
-                        }
-                        // Laid out once at its own size and cut to the outline: laid out again every
-                        // frame, its text would rewrap as the chip grows into it.
-                        val hintResize = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart)
-                        // Its first frame comes before the outline starts at the chip, and would flash
-                        // the whole hint; the chip below still shows then.
-                        val hintEnter = fadeIn(snap(delayMillis = HINT_SHOWS_AFTER_MS))
-                        val chipExit = fadeOut(snap(delayMillis = HINT_SHOWS_AFTER_MS * 2))
-                        // The hint right on the input, so it can be pulled down behind it.
-                        Column {
-                            if (shown.isNotEmpty()) {
-                                SuggestionRow(
-                                    shown,
-                                    imageLoader,
-                                    onSuggestion,
-                                    bottomGap = 4.dp,
-                                    // Its own corners too, which would show over the morph's outline.
-                                    chipCorner = { s -> if (s is Suggestion.BotCommandSuggestion) intoChip.corner() else CHIP_CORNER },
-                                ) { s ->
-                                    // Filling the outline, so the hint below is hidden as it shrinks
-                                    // into the chip; its text is narrower than the hint and stays put.
-                                    if (s is Suggestion.BotCommandSuggestion) morph(s.command.typed, SharedTransitionScope.ResizeMode.RemeasureToBounds, EnterTransition.None, chipExit, intoChip)
-                                    else Modifier
-                                }
-                            }
-                            if (hint != null) {
-                                // Anew with each draft, so one still settling from a swipe before a
-                                // page change cannot tuck the same command in the next page's draft,
-                                // and one on its way out speaks only for the draft it came from.
-                                val pull = remember(draft) { HintPull(hint.command.lowercase(), draft) }
-                                DisposableEffect(pull, coming) {
-                                    if (coming) activeHint = pull
-                                    onDispose { if (activeHint === pull) activeHint = null }
-                                }
-                                val onTuck = { down: Boolean -> tuckHint(pull, down) }
-                                PullsDownBehindInput(pull, tucked, onTuck, hintJoined, onKept = { keepForHint(pull, it) }) {
-                                    ArgumentHintBar(hint, tucked = tucked, onTuck = onTuck, joined = hintJoined, surface = if (tucked) Modifier else morph(hint.command, hintResize, hintEnter, fadeOut(snap()), intoHint))
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                argumentHint?.let { ArgumentHintBar(it, Modifier.padding(top = 4.dp)) }
-                // The field keeps its own gap above, as wide as the one below it.
-                if (suggestions.isNotEmpty()) SuggestionRow(suggestions, imageLoader, onSuggestion, bottomGap = 0.dp)
-            }
-            AnimatedVisibility(recentOpen) {
-                RecentlySentPanel(recent, onPick = { openPanel = null; onReuseSent(it) }, onClose = { openPanel = null })
-            }
-            AnimatedVisibility(savedOpen) {
+            AnimatedVisibility(panels.open == InputPanel.Saved) {
                 saved?.let {
                     SavedPanel(
                         it,
-                        onPick = { text -> openPanel = null; onReuseSent(text) },
-                        onEdit = { openPanel = null; it.onEdit() },
-                        onClose = { openPanel = null },
+                        onPick = { text -> panels.close(); onReuseSent(text) },
+                        onEdit = { panels.close(); it.onEdit() },
+                        onClose = panels::close,
                     )
                 }
             }
-            AnimatedVisibility(modesOpen) {
-                ChatModesPanel(chatModes ?: RoomState(), onChatModes, onClose = { openPanel = null })
+            AnimatedVisibility(panels.open == InputPanel.ChatModes) {
+                ChatModesPanel(chatModes ?: RoomState(), onChatModes, onClose = panels::close)
             }
-            AnimatedVisibility(scheduledOpen) {
+            AnimatedVisibility(panels.open == InputPanel.Scheduled) {
                 ScheduledPanel(
                     waiting,
                     canTakeBack = value.text.isBlank(),
                     onTakeBack = { sendLater?.onTakeBack(it) },
                     onDrop = { sendLater?.onDrop(it) },
-                    onClose = { openPanel = null },
+                    onClose = panels::close,
                 )
             }
             val failed = waiting.filter { it.failed }
@@ -642,6 +504,146 @@ fun InputBar(
                         ReplyCard(item, replyPictureUrl, imageLoader, onCancelReply)
                     }
                 }
+            }
+        }
+    }
+    val covered = if (onCoveredHeight == null) Modifier else Modifier.onSizeChanged { onCoveredHeight(it.height - replyHeight[0]) }
+    // No bar of its own: the input sits on the chat background.
+    // Around the whole input, so the field can lie over a chip growing into the hint, whose lower
+    // edge runs on behind it.
+    SharedTransitionLayout(modifier.then(covered).onGloballyPositioned { menuAnchor.input = it }) {
+        Column {
+            GrowingFromDots(panels.menuOpen, menuOrigin, menuOverChat) {
+                InputMenu(
+                    onPickPicture = onPickPicture?.let { pick -> { panels.fromMenu(pick) } }.takeIf { !typed && enabled },
+                    onTakePhoto = onTakePhoto?.let { take -> { panels.fromMenu(take) } }.takeIf { !typed && enabled },
+                    onRecentlySent = { panels.openRecentFromMenu(recentlySent) }.takeIf { !typed && enabled },
+                    onSaved = { panels.openFromMenu(InputPanel.Saved) }.takeIf { saved != null && !typed && enabled },
+                    onChatModes = { panels.openFromMenu(InputPanel.ChatModes) }.takeIf { offersModes && !typed && enabled },
+                    onSendLater = { panels.fromMenu(chooseTime) }.takeIf { sendLater != null && enabled },
+                    scheduled = waiting.size,
+                    onScheduled = { panels.openFromMenu(InputPanel.Scheduled) },
+                    modifier = Modifier.onGloballyPositioned { menuAnchor.menu = it },
+                )
+            }
+            if (suggestionsOverChat) {
+                // Taken along into what is shown, so a hint on its way out stays tucked and keeps the
+                // draft it belongs to.
+                val above = CommandOverlay(argumentHint, suggestions, hintTucked, draftShown)
+                    .takeIf { argumentHint != null || suggestions.isNotEmpty() }
+                // The hint stays on the field: the panels and the reply rise above it as far as it
+                // shows, into a gap the suggestions leave. The overlay lies over the chat, except for
+                // the hint's edge, which takes room.
+                Layout(
+                    content = {
+                        panelsAndReply()
+                        RisingFromInput(above) { overlay ->
+                            // Going from typing a command's name to its arguments, its chip grows into
+                            // the hint, and shrinks back when the space is taken away again.
+                            AnimatedContent(
+                                targetState = overlay,
+                                contentKey = { (hint) -> hint?.command?.lowercase() },
+                                contentAlignment = Alignment.BottomCenter,
+                                transitionSpec = {
+                                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) using
+                                        SizeTransform(clip = false) { _, _ -> spring(MORPH_BOUNCE, MORPH_STIFFNESS) }
+                                },
+                                label = "command-hint",
+                            ) { (hint, shown, tucked, draft) ->
+                                // The one coming lies whole in the outline as it changes: fading the
+                                // two into each other let the chat show through. The one going is gone
+                                // once the other shows, so none of it peeks out below.
+                                val coming = transition.targetState == EnterExitState.Visible
+                                // On the same spring as the outline, so the corners turn from the one's
+                                // into the other's along the way instead of jumping at the end; both
+                                // sides cut alike.
+                                val present = transition.animateFloat({ spring(MORPH_BOUNCE, MORPH_STIFFNESS) }, label = "morph") {
+                                    if (it == EnterExitState.Visible) 1f else 0f
+                                }
+                                val intoHint = remember(present) { MorphClip { lerp(CHIP_CORNER, HINT_CORNER, present.value) } }
+                                val intoChip = remember(present) { MorphClip { lerp(HINT_CORNER, CHIP_CORNER, present.value) } }
+                                val morph = @Composable { command: String, resizeMode: SharedTransitionScope.ResizeMode, enter: EnterTransition, exit: ExitTransition, clip: MorphClip ->
+                                    Modifier.sharedBounds(
+                                        rememberSharedContentState("command:" + command.lowercase()),
+                                        animatedVisibilityScope = this,
+                                        enter = enter,
+                                        exit = exit,
+                                        boundsTransform = { _, _ -> spring(MORPH_BOUNCE, MORPH_STIFFNESS) },
+                                        resizeMode = resizeMode,
+                                        clipInOverlayDuringTransition = clip,
+                                        zIndexInOverlay = if (coming) 1f else 0f,
+                                    )
+                                }
+                                // Laid out once at its own size and cut to the outline: laid out again
+                                // every frame, its text would rewrap as the chip grows into it.
+                                val hintResize = SharedTransitionScope.ResizeMode.scaleToBounds(ContentScale.None, Alignment.TopStart)
+                                // Its first frame comes before the outline starts at the chip, and
+                                // would flash the whole hint; the chip below still shows then.
+                                val hintEnter = fadeIn(snap(delayMillis = HINT_SHOWS_AFTER_MS))
+                                val chipExit = fadeOut(snap(delayMillis = HINT_SHOWS_AFTER_MS * 2))
+                                // The hint right on the input, so it can be pulled down behind it.
+                                Column {
+                                    if (shown.isNotEmpty()) {
+                                        SuggestionRow(
+                                            shown,
+                                            imageLoader,
+                                            onSuggestion,
+                                            bottomGap = 4.dp,
+                                            // Its own corners too, which would show over the morph's
+                                            // outline.
+                                            chipCorner = { s -> if (s.typedCommand != null) intoChip.corner() else CHIP_CORNER },
+                                        ) { s ->
+                                            // Filling the outline, so the hint below is hidden as it
+                                            // shrinks into the chip; its text is narrower than the hint
+                                            // and stays put.
+                                            s.typedCommand?.let { morph(it, SharedTransitionScope.ResizeMode.RemeasureToBounds, EnterTransition.None, chipExit, intoChip) }
+                                                ?: Modifier
+                                        }
+                                    }
+                                    // Where the panels and the reply show, between the suggestions and
+                                    // the hint.
+                                    Layout { _, constraints -> layout(constraints.minWidth, panelsAndReplyHeight.intValue) {} }
+                                    if (hint != null) {
+                                        // Anew with each draft, so one still settling from a swipe
+                                        // before a page change cannot tuck the same command in the next
+                                        // page's draft, and one on its way out speaks only for the
+                                        // draft it came from.
+                                        val pull = remember(draft) { HintPull(hint.command.lowercase(), draft) }
+                                        DisposableEffect(pull, coming) {
+                                            if (coming) activeHint = pull
+                                            onDispose { if (activeHint === pull) activeHint = null }
+                                        }
+                                        val onTuck = { down: Boolean -> tuckHint(pull, down) }
+                                        PullsDownBehindInput(pull, tucked, onTuck, onMeasured = { kept, shown -> measuredHint(pull, kept, shown) }) {
+                                            ArgumentHintBar(hint, tucked = tucked, onTuck = onTuck, joined = true, surface = if (tucked) Modifier else morph(hint.command, hintResize, hintEnter, fadeOut(snap()), intoHint))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                ) { measurables, constraints ->
+                    val loose = constraints.copy(minHeight = 0)
+                    // The panels' column is always there; the overlay only while it shows.
+                    val panelsPlaced = measurables[0].measure(loose)
+                    val overlayPlaced = measurables.getOrNull(1)?.measure(loose)
+                    val overlayHeight = overlayPlaced?.height ?: 0
+                    // The field's gap, between them and the hint as between them and the field.
+                    val gap = if (panelsPlaced.height > 0 && hintShown[0] > 0) FIELD_GAP.roundToPx() else 0
+                    panelsAndReplyHeight.intValue = panelsPlaced.height + gap
+                    val kept = hintKept[0].coerceIn(0, overlayHeight)
+                    val rise = (hintShown[0] - kept).coerceAtLeast(0)
+                    val height = panelsPlaced.height + gap + kept
+                    layout(constraints.maxWidth, height) {
+                        panelsPlaced.place(0, -rise)
+                        overlayPlaced?.place(0, height - overlayHeight)
+                    }
+                }
+            } else {
+                argumentHint?.let { ArgumentHintBar(it, Modifier.padding(top = 4.dp)) }
+                // The field keeps its own gap above, as wide as the one below it.
+                if (suggestions.isNotEmpty()) SuggestionRow(suggestions, imageLoader, onSuggestion, bottomGap = 0.dp)
+                panelsAndReply()
             }
             val leadingButtons = @Composable {
                 if (choosing) {
@@ -681,11 +683,9 @@ fun InputBar(
                 )
             }
             val toggleMenu = {
-                if (openPanel == null) {
-                    menuOpenings[0]++
-                    menuOrigin = menuAnchor.dotsCenter()
-                }
-                openPanel = if (openPanel == null) InputPanel.Menu else null
+                // Where the dots are now, for the menu to grow out of.
+                if (panels.open == null) menuOrigin = menuAnchor.dotsCenter()
+                panels.toggle()
             }
             val showsTimeout = timeoutLeft > 0 && value.text.isNotEmpty()
             val showsCounter = length >= SendLimits.COUNTER_FROM
@@ -712,7 +712,7 @@ fun InputBar(
                             )
                         }
                         if (offersMenu) {
-                            MenuDots(openPanel != null, menuUsable, toggleMenu, Modifier.onGloballyPositioned { menuAnchor.dots = it })
+                            MenuDots(panels.open != null, menuUsable, toggleMenu, Modifier.onGloballyPositioned { menuAnchor.dots = it })
                         }
                     }
                 }
@@ -729,7 +729,18 @@ fun InputBar(
                 placeholder = placeholder,
                 leadingButtons = leadingButtons,
                 trailing = trailing,
-                sendButton = { SendButton(sendable, if (planning) 0 else waitLeft, planning, send) },
+                sendButton = {
+                    SendButton(
+                        canSend = sendable,
+                        waitLeft = if (planning) 0 else waitLeft,
+                        planning = planning,
+                        // A planned message goes out on its own later, connected or not.
+                        connected = connected || planning,
+                        waitingForConnection = sending && !connected,
+                        typed = typed,
+                        onSend = send,
+                    )
+                },
                 stripe = stripe,
                 outlined = planning,
                 modifier = Modifier
@@ -983,479 +994,102 @@ private fun InputField(
 /**
  * Filled once there is something to send, and squarer while pressed (Expressive). While [planning]
  * it shows the clock of sending later.
+ *
+ * Without the chat [connected] it stays usable but quiet, with a cloud, and a ring runs around it
+ * while a message is [waitingForConnection]. When the connection is back it fills again with a
+ * pop, and with something [typed] the phone ticks too: the moment the user can send again.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SendButton(canSend: Boolean, waitLeft: Int, planning: Boolean, onSend: () -> Unit, modifier: Modifier = Modifier) {
-    FilledIconButton(
-        onClick = onSend,
-        shapes = IconButtonDefaults.shapes(),
-        enabled = canSend,
-        // Spelled out: the defaults drew the arrow too faint to make out on the filled
-        // button, and the empty one should look like the plain button it replaces.
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-        modifier = modifier,
-    ) {
-        if (waitLeft > 0) {
-            val wait = pluralStringResource(R.plurals.send_wait, waitLeft, waitLeft)
-            Text(
-                "$waitLeft",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.semantics { contentDescription = wait },
-            )
-        } else if (planning) {
-            Icon(painterResource(R.drawable.ic_schedule_send), contentDescription = stringResource(R.string.send_later))
-        } else {
-            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
-        }
-    }
-}
-
-private enum class InputPanel { Menu, RecentlySent, Saved, ChatModes, Scheduled }
-
-/** What the input's Saved panel offers, newest first; [onEdit] opens where they are kept. */
-class SavedTexts(val snippets: List<Snippet>, val messages: List<SavedMessage>, val onEdit: () -> Unit)
-
-/** Opens the [InputMenu], and closes it or the panel picked from it. */
-@Composable
-private fun MenuDots(open: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    PanelToggle(open, enabled, onClick, modifier) {
-        Icon(Icons.Default.MoreVert, contentDescription = stringResource(if (open) R.string.input_menu_close else R.string.input_menu))
-    }
-}
-
-/** Where the dots sit across the input, so the menu can grow out of them. Read on a tap, not state. */
-private class MenuAnchor {
-    var input: LayoutCoordinates? = null
-    var dots: LayoutCoordinates? = null
-    var menu: LayoutCoordinates? = null
-
-    /**
-     * Whether [position], from the input's top left corner, lies on the dots or on the menu, as far
-     * as it has grown: while growing it still lies partly over the input.
-     */
-    fun onMenuOrDots(position: Offset): Boolean {
-        val input = input?.takeIf { it.isAttached } ?: return false
-        return listOfNotNull(dots, menu).any { it.isAttached && input.localBoundingBoxOf(it).contains(position) }
-    }
-
-    /** The dots' middle from the input's top left corner, in px; unspecified while either is not laid out. */
-    fun dotsCenter(): Offset {
-        val input = input?.takeIf { it.isAttached } ?: return Offset.Unspecified
-        val dots = dots?.takeIf { it.isAttached } ?: return Offset.Unspecified
-        return input.localPositionOf(dots, Offset(dots.size.width / 2f, dots.size.height / 2f))
-    }
-}
-
-/**
- * The menu growing out of the dots and back into them. [dots] is their middle from the input's top
- * left corner, below which the menu ends, so a reply or planned messages between the two are
- * allowed for. Over the chat it takes no room; otherwise it also unfolds, so what is above moves
- * along.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun GrowingFromDots(visible: Boolean, dots: Offset, overChat: Boolean, content: @Composable () -> Unit) {
-    val motion = MaterialTheme.motionScheme
-    AnimatedVisibility(
-        visible = visible,
-        // On top of the reply and the field below it, where it starts out from the dots.
-        modifier = Modifier.zIndex(1f).then(if (overChat) Modifier.takingNoHeight() else Modifier),
-        enter = fadeIn(motion.defaultEffectsSpec()) +
-            if (overChat) EnterTransition.None else expandVertically(motion.defaultSpatialSpec(), clip = false),
-        exit = fadeOut(motion.fastEffectsSpec()) +
-            if (overChat) ExitTransition.None else shrinkVertically(motion.fastSpatialSpec(), clip = false),
-    ) {
-        val scale by transition.animateFloat(
-            transitionSpec = { if (targetState == EnterExitState.Visible) motion.defaultSpatialSpec() else motion.fastSpatialSpec() },
-        ) { if (it == EnterExitState.Visible) 1f else 0f }
-        // Scaled here rather than with scaleIn, whose pivot is a share of a size not known before
-        // the menu is laid out, while the dots lie a set distance below it.
-        Box(
-            Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = if (dots.isUnspecified || size.width == 0f || size.height == 0f) TransformOrigin(1f, 1f)
-                else TransformOrigin(dots.x / size.width, 1f + dots.y / size.height)
-            },
-        ) { content() }
-    }
-}
-
-/**
- * What the input does besides typing, as round buttons; left out when not given. The planned
- * messages are only there while there are any, [scheduled] of them. What does not fit in one row,
- * at least [MENU_ENTRY_MIN_WIDTH] an entry, goes on in the next, and the rows share the entries
- * evenly across the panel's width (see [menuRows]): six on a phone are three and three, not five
- * and a lone one.
- */
-@Composable
-private fun InputMenu(
-    onPickPicture: (() -> Unit)?,
-    onTakePhoto: (() -> Unit)?,
-    onRecentlySent: (() -> Unit)?,
-    onSaved: (() -> Unit)?,
-    onChatModes: (() -> Unit)?,
-    onSendLater: (() -> Unit)?,
-    scheduled: Int,
-    onScheduled: () -> Unit,
+private fun SendButton(
+    canSend: Boolean,
+    waitLeft: Int,
+    planning: Boolean,
+    connected: Boolean,
+    waitingForConnection: Boolean,
+    typed: Boolean,
+    onSend: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val entries = listOfNotNull(
-        onPickPicture?.let { MenuItem(R.drawable.ic_image, stringResource(R.string.input_pick_picture), it) },
-        onTakePhoto?.let { MenuItem(R.drawable.ic_photo_camera, stringResource(R.string.input_camera), it) },
-        onRecentlySent?.let { MenuItem(R.drawable.ic_history, stringResource(R.string.recently_sent), it) },
-        onSaved?.let { MenuItem(R.drawable.ic_bookmark_border, stringResource(R.string.saved_title), it) },
-        onSendLater?.let { MenuItem(R.drawable.ic_schedule_send, stringResource(R.string.send_later), it) },
-        MenuItem(R.drawable.ic_schedule, stringResource(R.string.scheduled_menu, scheduled), onScheduled).takeIf { scheduled > 0 },
-        onChatModes?.let { MenuItem(R.drawable.ic_shield, stringResource(R.string.chat_modes), it) },
+    val colors = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        if (connected) colors.primary else colors.onSurface.copy(alpha = 0.12f),
+        label = "send button",
     )
-    InputPanelSurface(title = null, onClose = null, modifier) {
-        BoxWithConstraints(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            val fit = (maxWidth / MENU_ENTRY_MIN_WIDTH).toInt().coerceAtLeast(1)
-            val rows = menuRows(entries, fit)
-            val perRow = rows.maxOfOrNull { it.size } ?: 1
-            Column {
-                rows.forEach { row ->
-                    Row {
-                        row.forEach { MenuEntry(it.icon, it.label, it.onClick, Modifier.weight(1f)) }
-                        // Keeps a shorter last row in the columns above it.
-                        repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
+    val contentColor by animateColorAsState(
+        if (connected) colors.onPrimary else colors.onSurfaceVariant,
+        label = "send icon",
+    )
+    val pop = remember { Animatable(1f) }
+    val haptics = LocalHapticFeedback.current
+    val hasTyped by rememberUpdatedState(typed)
+    val wasOffline = remember { booleanArrayOf(false) }
+    LaunchedEffect(connected) {
+        if (!connected) {
+            wasOffline[0] = true
+            return@LaunchedEffect
         }
+        if (!wasOffline[0]) return@LaunchedEffect
+        wasOffline[0] = false
+        if (hasTyped) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        pop.animateTo(SEND_POP_SCALE, spring(stiffness = Spring.StiffnessMedium))
+        pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
     }
-}
-
-private class MenuItem(val icon: Int, val label: String, val onClick: () -> Unit)
-
-/**
- * [entries] in as few rows of at most [fit] as they need, the longer rows first and at most one
- * longer than the others: seven in rows of three are 3, 2 and 2.
- */
-internal fun <T> menuRows(entries: List<T>, fit: Int): List<List<T>> {
-    if (entries.isEmpty()) return emptyList()
-    val rows = (entries.size + fit - 1) / fit
-    val shorter = entries.size / rows
-    val longer = entries.size % rows
-    val result = ArrayList<List<T>>(rows)
-    var start = 0
-    repeat(rows) { i ->
-        val size = if (i < longer) shorter + 1 else shorter
-        result += entries.subList(start, start + size)
-        start += size
-    }
-    return result
-}
-
-/** Room for "Gespeichert" at the usual font size, and four columns on a 360dp phone. */
-private val MENU_ENTRY_MIN_WIDTH = 80.dp
-
-/** One of the menu's round buttons. */
-@Composable
-private fun MenuEntry(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        },
     ) {
-        Box(
-            Modifier
-                .size(52.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
+        FilledIconButton(
+            onClick = onSend,
+            shapes = IconButtonDefaults.shapes(),
+            enabled = canSend,
+            // Spelled out: the defaults drew the arrow too faint to make out on the filled
+            // button, and the empty one should look like the plain button it replaces.
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = containerColor,
+                contentColor = contentColor,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = colors.onSurfaceVariant,
+            ),
         ) {
-            Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-        Text(
-            label,
-            // At a large font size "Gespeichert" or "Moderation" outgrow the entry; hyphenated
-            // they break where a reader expects.
-            style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            modifier = Modifier.padding(top = 6.dp, start = 4.dp, end = 4.dp),
-        )
-    }
-}
-
-/** Opens and closes a panel above the input; drawn in the accent color while it is open. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PanelToggle(
-    open: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit,
-) {
-    IconButton(
-        onClick = onClick,
-        shapes = IconButtonDefaults.shapes(),
-        enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        ),
-        modifier = modifier,
-        content = icon,
-    )
-}
-
-/**
- * Slow mode, followers-only and the switches Twitch gives a mod, each one tap away. A wait set by
- * command that Twitch's own list lacks still shows, selected, among the others.
- */
-@Composable
-private fun ChatModesPanel(modes: RoomState, onChange: (RoomState) -> Unit, onClose: () -> Unit) {
-    InputPanelSurface(R.string.chat_modes, onClose) {
-        ModeTitle(R.string.chat_modes_slow)
-        ChoiceRow(
-            choices = (listOf(0) + ChatModes.SLOW_SECONDS + modes.slow).distinct().sorted(),
-            selected = modes.slow,
-            label = { if (it == 0) stringResource(R.string.chat_modes_off) else "${it}s" },
-            onSelect = { onChange(modes.copy(slow = it)) },
-        )
-        ModeTitle(R.string.chat_modes_followers)
-        ChoiceRow(
-            choices = (listOf(-1) + ChatModes.FOLLOW_MINUTES + modes.followersOnly).distinct().sorted(),
-            selected = modes.followersOnly,
-            label = {
-                when (it) {
-                    -1 -> stringResource(R.string.chat_modes_off)
-                    0 -> stringResource(R.string.chat_modes_any_follower)
-                    else -> formatMinutes(it)
+            when {
+                waitLeft > 0 -> {
+                    val wait = pluralStringResource(R.plurals.send_wait, waitLeft, waitLeft)
+                    Text(
+                        "$waitLeft",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.semantics { contentDescription = wait },
+                    )
                 }
-            },
-            onSelect = { onChange(modes.copy(followersOnly = it)) },
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp)
-                .padding(top = 4.dp, bottom = 4.dp),
-        ) {
-            ModeChip(R.string.chat_modes_subs, modes.subsOnly) { onChange(modes.copy(subsOnly = it)) }
-            ModeChip(R.string.mode_emotes, modes.emoteOnly) { onChange(modes.copy(emoteOnly = it)) }
-            ModeChip(R.string.chat_modes_unique, modes.uniqueChat) { onChange(modes.copy(uniqueChat = it)) }
-        }
-    }
-}
-
-/**
- * A panel above the input with, if given, a [title]. With [onClose] it has a handle: dragged down
- * it follows the finger and closes once pulled far or flung; a short pull springs back.
- */
-@Composable
-private fun InputPanelSurface(
-    title: Int?,
-    onClose: (() -> Unit)?,
-    // After the margin, so it sees the panel as far as it takes touches.
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var pulled by remember { mutableFloatStateOf(0f) }
-    val density = LocalDensity.current
-    val closeAfter = with(density) { 64.dp.toPx() }
-    val closeFaster = with(density) { 800.dp.toPx() }
-    // Without onClose the drag is still taken, only to go nowhere: in the conversation's sheet it
-    // would pull the whole sheet down.
-    val drag = rememberDraggableState { delta -> if (onClose != null) pulled = (pulled + delta).coerceAtLeast(0f) }
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-            .then(modifier)
-            // Pulled down it sinks into its own edge instead of sliding under the input.
-            .clipToBounds()
-            // Before the layer, so the drag is measured where the finger is and not where the panel went.
-            .draggable(
-                state = drag,
-                orientation = Orientation.Vertical,
-                onDragStopped = { velocity ->
-                    if (pulled > closeAfter || velocity > closeFaster) onClose?.invoke()
-                    // Through the drag state, so touching it again stops the spring at once.
-                    else drag.drag {
-                        var last = pulled
-                        animate(pulled, 0f) { value, _ -> dragBy(value - last); last = value }
-                    }
-                },
-            )
-            .graphicsLayer {
-                translationY = pulled
-                alpha = 1f - (pulled / (closeAfter * 2)).coerceAtMost(0.6f)
-            },
-    ) {
-        Column(Modifier.padding(bottom = 4.dp)) {
-            if (onClose != null) {
-                Box(
-                    Modifier
-                        .padding(top = 8.dp)
-                        .size(width = 32.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f))
-                        .align(Alignment.CenterHorizontally),
+                planning -> Icon(painterResource(R.drawable.ic_schedule_send), contentDescription = stringResource(R.string.send_later))
+                waitingForConnection -> Icon(
+                    Icons.AutoMirrored.Filled.Send,
+                    contentDescription = stringResource(R.string.send_waiting_for_connection),
                 )
-            }
-            if (title != null) {
-                Text(
-                    stringResource(title),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                !connected -> Icon(
+                    painterResource(R.drawable.ic_cloud_off),
+                    contentDescription = stringResource(R.string.send_once_connected),
                 )
-            } else {
-                Spacer(Modifier.height(if (onClose != null) 4.dp else 8.dp))
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun ModeTitle(res: Int) {
-    Text(
-        stringResource(res),
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-    )
-}
-
-/** One of several values as chips side by side, which scroll when they do not fit. */
-@Composable
-private fun ChoiceRow(choices: List<Int>, selected: Int, label: @Composable (Int) -> String, onSelect: (Int) -> Unit) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        items(choices, key = { it }) { choice ->
-            FilterChip(
-                selected = choice == selected,
-                onClick = { if (choice != selected) onSelect(choice) },
-                label = { Text(label(choice)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModeChip(label: Int, on: Boolean, onChange: (Boolean) -> Unit) {
-    FilterChip(
-        selected = on,
-        onClick = { onChange(!on) },
-        label = { Text(stringResource(label)) },
-        leadingIcon = if (on) {
-            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
-        } else null,
-    )
-}
-
-/** The messages planned in the channel the input sends to, to take one back or drop it. */
-@Composable
-private fun ScheduledPanel(
-    messages: List<ScheduledMessage>,
-    canTakeBack: Boolean,
-    onTakeBack: (ScheduledMessage) -> Unit,
-    onDrop: (ScheduledMessage) -> Unit,
-    onClose: () -> Unit,
-) {
-    InputPanelSurface(R.string.scheduled_title, onClose) {
-        // Four and a half at most: the cut one shows there are more to scroll to.
-        Column(Modifier.heightIn(max = 216.dp).verticalScroll(rememberScrollState())) {
-            messages.forEach { message ->
-                ScheduledBar(message, canTakeBack, onTakeBack = { onTakeBack(message) }, onDrop = { onDrop(message) })
+                else -> Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
             }
         }
-    }
-}
-
-/** The user's last messages, one line each, to send one of them again. */
-@Composable
-private fun RecentlySentPanel(texts: List<String>, onPick: (String) -> Unit, onClose: () -> Unit) {
-    InputPanelSurface(R.string.recently_sent, onClose) {
-        if (texts.isEmpty()) {
-            Text(
-                stringResource(R.string.recently_sent_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
-        texts.forEach { text ->
-            Text(
-                text,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onPick(text) }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+        if (waitingForConnection) {
+            CircularProgressIndicator(
+                color = colors.primary,
+                trackColor = Color.Transparent,
+                strokeWidth = 2.5.dp,
+                // On the button's edge: any wider and the field's rounded end cuts it off.
+                modifier = Modifier.size(40.dp),
             )
         }
     }
 }
 
-/**
- * The user's snippets, then the messages they saved, one line each, to put one into the input.
- * Four and a half lines show at most: the cut one shows there are more to scroll to.
- */
-@Composable
-private fun SavedPanel(saved: SavedTexts, onPick: (String) -> Unit, onEdit: () -> Unit, onClose: () -> Unit) {
-    InputPanelSurface(R.string.saved_title, onClose) {
-        if (saved.snippets.isEmpty() && saved.messages.isEmpty()) {
-            Text(
-                stringResource(R.string.saved_panel_none),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            )
-        }
-        // Lazy: up to 600 lines would all be laid out on every opening.
-        LazyColumn(Modifier.heightIn(max = 196.dp)) {
-            items(saved.snippets, key = { "s-" + it.id }) { snippet -> PanelLine(AnnotatedString(snippet.text)) { onPick(snippet.text) } }
-            items(saved.messages, key = { "m-" + it.id }) { message ->
-                val line = remember(message) {
-                    buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(message.displayName) }
-                        append(": ")
-                        append(message.text)
-                    }
-                }
-                PanelLine(line) { onPick(message.typed) }
-            }
-        }
-        TextButton(onClick = onEdit, modifier = Modifier.align(Alignment.End).padding(end = 8.dp)) {
-            Text(stringResource(R.string.saved_panel_edit))
-        }
-    }
-}
-
-@Composable
-private fun PanelLine(text: AnnotatedString, onClick: () -> Unit) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-    )
-}
+/** How far the send button grows when the connection is back, before it settles. */
+private const val SEND_POP_SCALE = 1.15f
 
 /** A combined chat's target channel as its picture, with the others a tap away. */
 @Composable
@@ -1525,7 +1159,7 @@ private class OnTopOfAnchor : DropdownMenuPopupPositionProvider {
 
 /** A timeout's rest: "4:32", "1:04:32", or whole days for the long ones Twitch allows (up to 14). */
 @Composable
-private fun timeLeft(seconds: Long): String {
+internal fun timeLeft(seconds: Long): String {
     val hours = seconds / 3600
     val minutes = seconds / 60 % 60
     val secs = seconds % 60
@@ -1566,7 +1200,7 @@ private fun SuggestionRow(
             when (it) {
                 is Suggestion.EmoteSuggestion -> "e:" + it.emote.name
                 is Suggestion.UserSuggestion -> "u:" + it.name
-                is Suggestion.CommandSuggestion -> "c:" + it.name
+                is Suggestion.CommandSuggestion -> "c:" + it.command.name
                 is Suggestion.BotCommandSuggestion -> "b:" + it.command.typed.lowercase()
                 is Suggestion.ArgumentSuggestion -> "a:" + it.value
                 is Suggestion.EmojiSuggestion -> "j:" + it.emoji.value
@@ -1598,8 +1232,12 @@ private fun SuggestionRow(
                         Text(s.emote.name, style = MaterialTheme.typography.bodyMedium)
                     }
                     is Suggestion.UserSuggestion -> Text("@" + s.name, style = MaterialTheme.typography.bodyMedium)
-                    is Suggestion.CommandSuggestion -> Text(s.usage, style = MaterialTheme.typography.bodyMedium)
-                    is Suggestion.BotCommandSuggestion -> BotCommandChip(s.command)
+                    is Suggestion.CommandSuggestion -> s.command.let { command ->
+                        CommandChip("/" + command.name, command.arguments.joinToString(" ") { it.shown }, stringResource(command.about))
+                    }
+                    is Suggestion.BotCommandSuggestion -> s.command.let { command ->
+                        CommandChip(command.typed, command.arguments, command.description, stringResource(botName(command.bot)))
+                    }
                     is Suggestion.ArgumentSuggestion -> Text(s.value, style = MaterialTheme.typography.bodyMedium)
                     is Suggestion.EmojiSuggestion -> {
                         Text(s.emoji.value, fontSize = 20.sp)
@@ -1623,35 +1261,45 @@ fun botName(bot: Bot): Int = when (bot) {
     Bot.Streamlabs -> R.string.bot_streamlabs
 }
 
+/** The command a chip offers, which grows into the hint once picked; null for anything else. */
+private val Suggestion.typedCommand: String?
+    get() = when (this) {
+        is Suggestion.CommandSuggestion -> "/" + command.name
+        is Suggestion.BotCommandSuggestion -> command.typed
+        else -> null
+    }
+
 /**
- * A bot command with what follows it and, below, what it does or answers, cut short so the chip
- * stays small.
+ * A command with what follows it and, below, what it does or answers, cut short so the chip stays
+ * small. [source] names the bot it belongs to.
  */
 @Composable
-private fun BotCommandChip(command: BotSuggestion) {
+private fun CommandChip(typed: String, arguments: String, description: String, source: String? = null) {
     val faint = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.widthIn(max = 220.dp).padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 buildAnnotatedString {
-                    append(command.typed)
-                    if (command.arguments.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" " + command.arguments) }
+                    append(typed)
+                    if (arguments.isNotEmpty()) withStyle(SpanStyle(color = faint)) { append(" " + arguments) }
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            Text(
-                " \u00B7 ${stringResource(botName(command.bot))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
+            if (source != null) {
+                Text(
+                    " \u00B7 $source",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
         }
-        if (command.description.isNotBlank()) {
+        if (description.isNotBlank()) {
             Text(
-                command.description,
+                description,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1787,16 +1435,9 @@ private const val MAX_FORMS_SHOWN = 3
  * Reports no height and places the content right above where it would be, so it lies over what is
  * above instead of pushing it away. Taps still reach it, as long as nothing above clips.
  */
-private fun Modifier.takingNoHeight(): Modifier = takingNoHeightBut { 0 }
-
-/**
- * Like [takingNoHeight], except that the content's lowest [kept] px take their room. Read after
- * the content is measured, which may have just changed it.
- */
-private fun Modifier.takingNoHeightBut(kept: () -> Int): Modifier = layout { measurable, constraints ->
+internal fun Modifier.takingNoHeight(): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minHeight = 0))
-    val height = kept().coerceIn(0, placeable.height)
-    layout(placeable.width, height) { placeable.place(0, height - placeable.height) }
+    layout(placeable.width, 0) { placeable.place(0, -placeable.height) }
 }
 
 private val FIELD_GAP = 4.dp
@@ -1887,10 +1528,10 @@ private const val TUCK_FLING_TRAVELS_PER_SECOND = 8f
  * is stacked above comes down with it. [onTuck] hears where a drag left it, once it has settled;
  * a change of [tucked] from elsewhere slides it there.
  *
- * [joined] fills the gap to the field and runs on behind its rounded corners, so hint and field
- * read as one surface. [onKept] gets, while measuring, the px it takes room for: none while it is
- * all out over the chat, and the edge once tucked, growing with the pull so the chat moves up
- * along with it instead of jumping at the end.
+ * It fills the gap to the field and runs on behind its rounded corners, so hint and field read as
+ * one surface. [onMeasured] gets, while measuring, the px it takes room for and the px it shows.
+ * It takes none while it is all out over the chat, and the edge once tucked, growing with the pull
+ * so the chat moves up along with it instead of jumping at the end.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -1898,30 +1539,28 @@ private fun PullsDownBehindInput(
     pull: HintPull,
     tucked: Boolean,
     onTuck: (Boolean) -> Unit,
-    joined: Boolean,
-    onKept: (Int) -> Unit,
+    onMeasured: (kept: Int, shown: Int) -> Unit,
     content: @Composable () -> Unit,
 ) {
     val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val density = LocalDensity.current
-    // What shows above this layout once tucked: joined, the field's gap shows the rest.
-    val edge = with(density) { (if (joined) HINT_PEEK - FIELD_GAP else HINT_PEEK).toPx() }
+    // What shows above this layout once tucked: the field's gap shows the rest.
+    val edge = with(density) { (HINT_PEEK - FIELD_GAP).toPx() }
     val inset = with(density) { 8.dp.toPx() }
-    val behindField = with(density) { (FIELD_GAP + FIELD_CORNER).toPx() }
     val color = MaterialTheme.colorScheme.surfaceContainerHighest
     // Set before it is first laid out: a hint coming back tucked, after turning the phone or with
     // the cursor back in the arguments, starts tucked instead of sliding down from all out. Each
     // hint sets it as it comes, so one going leaves it to the hint that may already replace it.
     DisposableEffect(pull) {
         pull.down = if (tucked) 1f else 0f
-        onDispose { onKept(0) }
+        onDispose { onMeasured(0, 0) }
     }
     LaunchedEffect(tucked) {
         val target = if (tucked) 1f else 0f
         if (pull.down != target) pull.slide(target, spec)
     }
-    // Joined, the hint's lowest part lies behind the field and takes no room here.
-    val under = if (joined) behindField else 0f
+    // The hint's lowest part lies behind the field and takes no room here.
+    val under = with(density) { (FIELD_GAP + FIELD_CORNER).toPx() }
     Box(
         Modifier
             .fillMaxWidth()
@@ -1930,7 +1569,7 @@ private fun PullsDownBehindInput(
             .drawWithContent {
                 val down = pull.down > 0f
                 clipRect(bottom = size.height + if (down) 0f else under) { this@drawWithContent.drawContent() }
-                if (down && joined) drawRect(color, Offset(inset, size.height - 1f), Size(size.width - 2 * inset, under + 1f))
+                if (down) drawRect(color, Offset(inset, size.height - 1f), Size(size.width - 2 * inset, under + 1f))
             }
             // Read while measuring, so a drag moves it without composing the hint again.
             .layout { measurable, constraints ->
@@ -1939,8 +1578,9 @@ private fun PullsDownBehindInput(
                 pull.travel = (above - edge).coerceAtLeast(1f)
                 val share = pull.down.coerceIn(0f, 1f)
                 val hidden = (share * (above - edge)).roundToInt().coerceAtLeast(0)
-                onKept((share * edge).roundToInt())
-                layout(placeable.width, (above - hidden).roundToInt().coerceAtLeast(0)) { placeable.place(0, 0) }
+                val shown = (above - hidden).roundToInt().coerceAtLeast(0)
+                onMeasured((share * edge).roundToInt(), shown)
+                layout(placeable.width, shown) { placeable.place(0, 0) }
             }
             .draggable(pull.drag, Orientation.Vertical, onDragStopped = { pull.letGo(it, spec, onTuck) }),
     ) {
