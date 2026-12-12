@@ -316,6 +316,24 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         .map { (it as? AuthState.LoggedIn)?.account?.userId }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /**
+     * Whether others may see the active account's 7TV badge and name color, and whether it was asked
+     * about that; null while unknown or for a guest. See [me.lesh.chatter.settings.OwnSevenTvStyle].
+     */
+    val ownSevenTvStyle: StateFlow<OwnSevenTvStyleAnswer?> = combine(activeAccountId, c.settings.ownSevenTvStyle) { userId, style ->
+        if (userId == null || style == null) null else OwnSevenTvStyleAnswer(userId, allowed = style.allows(userId), asked = style.asked(userId))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Saves the answer given on a screen that showed [userId]. Dropped if another account has taken
+     * over since, up to the moment it is written, so a late tap cannot answer for that one.
+     */
+    fun chooseOwnSevenTvStyle(userId: String, allow: Boolean) {
+        val stillShown = { c.auth.account?.userId == userId }
+        if (!stillShown()) return
+        saveSetting { chooseOwnSevenTvStyle(userId, allow, stillFor = stillShown) }
+    }
+
     /** Changes to 7TV emotes from their cards and the channel settings, with the 7TV login they need. */
     val sevenTv = SevenTvEdits(c.sevenTvEditing, activeAccountId, c.emotes.version, viewModelScope) { _messages.send(it) }
 
@@ -1570,7 +1588,6 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setShowUnlisted7tv(v: Boolean) = saveSetting { setShowUnlisted7tv(v) }
     fun setSevenTvEvents(v: Boolean) = saveSetting { setSevenTvEvents(v) }
     fun setSevenTvPaints(v: Boolean) = saveSetting { setSevenTvPaints(v) }
-    fun setOwnSevenTvStyleForOthers(v: Boolean) = saveSetting { setOwnSevenTvStyleForOthers(v) }
     fun setFfzChannelBadges(v: Boolean) = saveSetting { setFfzChannelBadges(v) }
     fun setFfzEffects(v: Boolean) = saveSetting { setFfzEffects(v) }
     fun setLoadHistory(v: Boolean) = saveSetting { setLoadHistory(v) }
@@ -1636,3 +1653,6 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
 /** The year in [MainViewModel.featuredRecap]: confetti on the gear until [opened] or [hidden], a card atop the settings until [hidden]. */
 data class FeaturedRecap(val year: Int, val opened: Boolean, val hidden: Boolean)
+
+/** The active account's answer about its own 7TV style; see [MainViewModel.ownSevenTvStyle]. */
+data class OwnSevenTvStyleAnswer(val userId: String, val allowed: Boolean, val asked: Boolean)

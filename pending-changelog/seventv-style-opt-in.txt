@@ -1,0 +1,1 @@
+minor: Ask each account once whether others may see its 7TV badge and name color, off until it agrees

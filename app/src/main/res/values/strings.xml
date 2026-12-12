@@ -1030,7 +1030,7 @@
     <string name="settings_seventv_paints">7TV paints</string>
     <string name="settings_seventv_paints_hint">Names in their 7TV colors and patterns. Some are hard to read.</string>
     <string name="settings_seventv_own_style">My 7TV badge and name color</string>
-    <string name="settings_seventv_own_style_hint">Others see them when you write. 7TV then learns which channels you write in.</string>
+    <string name="settings_seventv_own_style_hint">Others see them in chat. For that, 7TV learns your Twitch ID and where you write. Only for this account.</string>
     <string name="settings_ffz_channel_badges">Channel badges for mods and VIPs</string>
     <string name="settings_ffz_channel_badges_hint">Picked by the channel on FrankerFaceZ</string>
     <string name="settings_ffz_effects">Emote effects</string>
@@ -1597,6 +1597,14 @@
     <string name="notification_intro_later">Not now</string>
     <string name="notification_intro_settings_hint">You can change this any time under Settings → Notifications</string>
     <string name="onboarding_skip">Skip</string>
+    <string name="seventv_style_intro_title">Your 7TV badge and name color</string>
+    <string name="seventv_style_intro_text">Show them to others in chat?</string>
+    <string name="seventv_style_intro_twitch_id">When you send messages, 7TV sees your Twitch ID</string>
+    <string name="seventv_style_intro_channel">With a badge or name color, 7TV also sees which channel you chat in</string>
+    <string name="seventv_style_intro_messages">Your messages don\'t go to 7TV</string>
+    <string name="seventv_style_intro_others">You see others\' badges and emotes either way</string>
+    <string name="seventv_style_intro_allow">Turn on</string>
+    <string name="seventv_style_intro_settings_hint">You can change this any time under\nSettings → Emotes &amp; badges → 7TV</string>
     <string name="onboarding_next">Next</string>
     <string name="onboarding_start">Start chatting</string>
     <string name="onboarding_step">Step %1$d of %2$d</string>

@@ -316,8 +316,9 @@ class AppContainer(
         whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
     }
     private val chatters = ChatterRegistry()
-    private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = {
-        settings.stored().let { it.ownSevenTvStyleForOthers && BadgeProvider.SevenTv in it.badgeProviders }
+    private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = { userId ->
+        // Checked after reading: an account switch while reading leaves the previous account's answer behind.
+        settings.ownSevenTvStyleAllowed(userId) && auth.account?.userId == userId
     })
     private val eventSub = EventSubClient(socketHttp, { owner -> helix.onlyWhile { auth.account?.userId == owner } }, scope)
     private val chatNotices = AppChatNotices(context)
@@ -418,6 +419,7 @@ class AppContainer(
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
             sevenTvEditing.forget(userIds)
+            settings.forgetOwnSevenTvStyle(userIds)
         }
 
         override suspend fun adoptOwnerless(userIds: List<String>) {

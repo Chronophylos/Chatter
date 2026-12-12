@@ -121,8 +121,6 @@ data class Settings(
     val sevenTvEvents: Boolean = true,
     /** Names drawn with the gradient or picture their owner picked on 7TV. */
     val sevenTvPaints: Boolean = true,
-    /** Others see the user's 7TV badge and paint; see [me.lesh.chatter.emotes.SevenTvPresence]. */
-    val ownSevenTvStyleForOthers: Boolean = true,
     /** Mods and VIPs wear the badge their channel picked on FFZ instead of Twitch's. */
     val ffzChannelBadges: Boolean = true,
     /** FFZ's effect emotes change the emote before them; see [me.lesh.chatter.emotes.FfzEffects]. */

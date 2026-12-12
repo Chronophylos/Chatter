@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ImageLinks
@@ -46,7 +47,6 @@ internal object StoredSettings {
         showUnlisted7tv = p[UNLISTED_7TV] ?: false,
         sevenTvEvents = p[SEVENTV_EVENTS] ?: true,
         sevenTvPaints = p[SEVENTV_PAINTS] ?: true,
-        ownSevenTvStyleForOthers = p[OWN_SEVENTV_STYLE_FOR_OTHERS] ?: true,
         ffzChannelBadges = p[FFZ_CHANNEL_BADGES] ?: true,
         ffzEffects = p[FFZ_EFFECTS] ?: true,
         unreadInTitleBar = p[UNREAD_TITLE_BAR] ?: true,
@@ -126,7 +126,6 @@ internal object StoredSettings {
         p[UNLISTED_7TV] = s.showUnlisted7tv
         p[SEVENTV_EVENTS] = s.sevenTvEvents
         p[SEVENTV_PAINTS] = s.sevenTvPaints
-        p[OWN_SEVENTV_STYLE_FOR_OTHERS] = s.ownSevenTvStyleForOthers
         p[FFZ_CHANNEL_BADGES] = s.ffzChannelBadges
         p[FFZ_EFFECTS] = s.ffzEffects
         p[UNREAD_TITLE_BAR] = s.unreadInTitleBar
@@ -177,6 +176,17 @@ internal object StoredSettings {
         writeBadgeProviders(p, s.badgeProviders)
         p[EMOTE_PROVIDERS] = s.emoteProviders.joinToString(",") { it.name }
         p[GLOBAL_EMOTES_OFF] = s.globalEmotesOff.joinToString(",") { it.name }
+    }
+
+    fun ownSevenTvStyle(p: Preferences) = OwnSevenTvStyle(
+        allowedFor = p[OWN_SEVENTV_STYLE_ALLOWED].orEmpty(),
+        decidedBy = p[OWN_SEVENTV_STYLE_DECIDED].orEmpty(),
+        offForAll = p[OWN_SEVENTV_STYLE_FOR_OTHERS] == false,
+    )
+
+    fun writeOwnSevenTvStyle(p: MutablePreferences, style: OwnSevenTvStyle) {
+        p[OWN_SEVENTV_STYLE_ALLOWED] = style.allowedFor
+        p[OWN_SEVENTV_STYLE_DECIDED] = style.decidedBy
     }
 
     fun words(raw: String?): List<String> = raw.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }
@@ -242,7 +252,10 @@ internal object StoredSettings {
     val UNLISTED_7TV = booleanPreferencesKey("show_unlisted_7tv")
     val SEVENTV_EVENTS = booleanPreferencesKey("seventv_events")
     val SEVENTV_PAINTS = booleanPreferencesKey("seventv_paints")
+    /** The switch from when it counted for the whole app; only read, see [OwnSevenTvStyle.offForAll]. */
     val OWN_SEVENTV_STYLE_FOR_OTHERS = booleanPreferencesKey("own_seventv_style_for_others")
+    val OWN_SEVENTV_STYLE_ALLOWED = stringSetPreferencesKey("own_seventv_style_allowed")
+    val OWN_SEVENTV_STYLE_DECIDED = stringSetPreferencesKey("own_seventv_style_decided")
     val FFZ_CHANNEL_BADGES = booleanPreferencesKey("ffz_channel_badges")
     val FFZ_EFFECTS = booleanPreferencesKey("ffz_effects")
     val UNREAD_TITLE_BAR = booleanPreferencesKey("unread_title_bar")
