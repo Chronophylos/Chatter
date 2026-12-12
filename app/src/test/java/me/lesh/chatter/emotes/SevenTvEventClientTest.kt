@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.testing.FakeWebSockets
 import me.lesh.chatter.testing.FakeWebSockets.Socket
 import org.junit.Assert.assertEquals
@@ -37,6 +38,31 @@ class SevenTvEventClientTest {
     private val emoteSet = SevenTvSubscription.ofObject("emote_set.update", "SET")
     private fun cosmetics(channelId: String) =
         listOf("cosmetic.create", "entitlement.create", "entitlement.delete").map { SevenTvSubscription.ofChannel(it, channelId) }.toSet()
+
+    @Test
+    fun badgeAndPaintChangesReachTheChatWithoutLeavingALogEntry() = runTest {
+        val client = connectedClient()
+        AppLog.clear()
+
+        for (kind in listOf("BADGE", "PAINT")) {
+            for (action in listOf("create", "delete")) {
+                sockets.opened.single().receive(
+                    """
+                    {"op":0,"d":{"type":"entitlement.$action","body":{"actor":{"display_name":"TestActor"},
+                      "object":{"kind":"$kind","ref_id":"$kind-1","user":{"id":"test-7tv-id","display_name":"TestWearer",
+                      "connections":[{"platform":"TWITCH","id":"987654321","username":"test_wearer"}]}}}}}
+                    """
+                )
+            }
+        }
+        runCurrent()
+
+        val badge = SevenTvEvent.EntitlementChanged("987654321", "BADGE-1", worn = true, twitchLogin = "test_wearer")
+        val paint = badge.copy(refId = "PAINT-1", cosmetic = SevenTvEvent.Cosmetic.Paint)
+        assertEquals(listOf(badge, badge.copy(worn = false), paint, paint.copy(worn = false)), received(client))
+        assertEquals(emptyList<Pair<String, String>>(), AppLog.entries().map { it.private to it.full })
+        client.stop()
+    }
 
     @Test
     fun aMessageThatCannotBeReadEndsNothing() = runTest {

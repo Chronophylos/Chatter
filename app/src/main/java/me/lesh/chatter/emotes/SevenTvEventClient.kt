@@ -349,7 +349,7 @@ class SevenTvEventClient(
                     subscribe(webSocket, subscribed)
                 }
                 0 -> dispatched(msg)?.let {
-                    AppLog.d(TAG, describe(it))
+                    describe(it)?.let { message -> AppLog.d(TAG, message) }
                     val overflow = synchronized(lock) {
                         socket === webSocket && events.trySend(Pending(webSocket, it)).isFailure
                     }
@@ -383,8 +383,8 @@ class SevenTvEventClient(
     companion object {
         private const val TAG = "SevenTvEvents"
 
-        /** What changed, with emote names; who changed it only in the full log. */
-        private fun describe(event: SevenTvEvent): String {
+        /** What changed, leaving who wears a badge or paint out of both logs and logcat. */
+        private fun describe(event: SevenTvEvent): String? {
             val by = event.actor?.let { " by ${AppLog.user(it)}" }.orEmpty()
             return when (event) {
                 is SevenTvEvent.EmoteSetUpdate -> "Emote set changed$by: " + listOfNotNull(
@@ -395,8 +395,7 @@ class SevenTvEventClient(
                 is SevenTvEvent.ActiveSetChanged -> "A channel switched its emote set$by"
                 is SevenTvEvent.BadgeCreated -> "Badge described: ${event.name}"
                 is SevenTvEvent.PaintCreated -> "Paint described"
-                is SevenTvEvent.EntitlementChanged ->
-                    "${AppLog.hidden("User ${event.twitchUserId}", "Someone")} ${if (event.worn) "wears" else "took off"} a ${event.cosmetic.name.lowercase()}"
+                is SevenTvEvent.EntitlementChanged -> null
             }
         }
 
