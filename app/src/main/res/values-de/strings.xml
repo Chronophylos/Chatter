@@ -101,6 +101,22 @@
         <item quantity="other">Twitch nennt %1$d weitere, die nicht gezeigt werden.</item>
     </plurals>
     <string name="chatters_hint">Tippe auf einen Namen, um ihn zu erwähnen.</string>
+    <string name="unban_requests_menu">Entbannungen</string>
+    <string name="unban_requests_title">Entbannungsanfragen</string>
+    <string name="unban_requests_empty">Keine offenen Anfragen</string>
+    <string name="unban_requests_empty_hint">Bittet jemand, der in %1$s gebannt ist, um Entbannung, erscheint das hier.</string>
+    <string name="unban_requests_scopes">Melde dich unter Einstellungen → Konto neu an, um Entbannungsanfragen zu beantworten.</string>
+    <string name="unban_requests_failed">Entbannungsanfragen konnten nicht geladen werden</string>
+    <string name="unban_requests_asked">%1$s gefragt</string>
+    <string name="unban_requests_banned">%1$s gebannt</string>
+    <string name="unban_requests_unban">Entbannen</string>
+    <string name="unban_requests_deny">Ablehnen</string>
+    <string name="unban_requests_unban_title">%1$s entbannen?</string>
+    <string name="unban_requests_deny_title">Anfrage von %1$s ablehnen?</string>
+    <string name="unban_requests_deny_text">%1$s bleibt gebannt.</string>
+    <string name="unban_requests_answer">Antwort (optional)</string>
+    <string name="unban_requests_answer_hint">%1$s sieht sie.</string>
+    <string name="unban_requests_answer_failed">Twitch hat die Antwort nicht angenommen. Die Anfrage ist wieder in der Liste.</string>
     <string name="chat_history_loading">Lade Chatverlauf…</string>
     <string name="chat_history_failed">Chatverlauf konnte nicht geladen werden</string>
 

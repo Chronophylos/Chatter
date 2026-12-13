@@ -33,6 +33,7 @@ import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
 import me.lesh.chatter.chat.ChatterList
+import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ChatItem
@@ -236,6 +237,25 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         selectSendChannel(channel)
         val (text, cursor) = Autocomplete.insert(input.text, input.selection.start, "@$name")
         composer.input = TextFieldValue(text, TextRange(cursor))
+    }
+
+    /** Open unban requests where the user moderates, per channel, oldest first. */
+    val unbanRequests = c.chat.unbanRequests.pending
+
+    /** The channel whose unban requests are open over the chat; null while none is. */
+    val openUnbanRequests = MutableStateFlow<String?>(null)
+
+    /** Whether the login lets Chatter read and answer unban requests; older logins do not. */
+    val answersUnbanRequests: Boolean get() = c.chat.unbanRequests.allowed
+
+    /** Asks Twitch again for [channel]'s open unban requests; [onFailed] if that did not work. */
+    fun reloadUnbanRequests(channel: String, onFailed: () -> Unit) {
+        viewModelScope.launch { if (!c.chat.unbanRequests.load(channel)) onFailed() }
+    }
+
+    /** Unbans the chatter of [request] or turns them down, with [answer] for them; [onFailed] if Twitch refused. */
+    fun answerUnbanRequest(channel: String, request: UnbanRequest, approve: Boolean, answer: String?, onFailed: () -> Unit) {
+        viewModelScope.launch { if (!c.chat.unbanRequests.resolve(channel, request, approve, answer)) onFailed() }
     }
 
     /** Whether the login lets Twitch tell Chatter what mods do; older logins do not. */

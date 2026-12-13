@@ -16,6 +16,7 @@ class DevLinkTest {
         assertEquals(DevLink.ModActivity("xqc"), DevLink.parse("chatter-dev://mod-activity/XQC"))
         assertNull(DevLink.parse("chatter-dev://mod-activity"))
         assertEquals(DevLink.Chatters("xqc"), DevLink.parse("chatter-dev://chatters/xqc"))
+        assertEquals(DevLink.UnbanRequests("xqc"), DevLink.parse("chatter-dev://unban-requests/xqc"))
     }
 
     @Test

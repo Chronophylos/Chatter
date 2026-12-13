@@ -101,6 +101,22 @@
         <item quantity="other">Twitch lists %1$d more, who are not shown.</item>
     </plurals>
     <string name="chatters_hint">Tap a name to mention them.</string>
+    <string name="unban_requests_menu">Unban requests</string>
+    <string name="unban_requests_title">Unban requests</string>
+    <string name="unban_requests_empty">No open requests</string>
+    <string name="unban_requests_empty_hint">When someone banned in %1$s asks to be unbanned, it shows up here.</string>
+    <string name="unban_requests_scopes">Log in again under Settings → Account to answer unban requests.</string>
+    <string name="unban_requests_failed">Could not load the unban requests</string>
+    <string name="unban_requests_asked">Asked %1$s</string>
+    <string name="unban_requests_banned">Banned %1$s</string>
+    <string name="unban_requests_unban">Unban</string>
+    <string name="unban_requests_deny">Turn down</string>
+    <string name="unban_requests_unban_title">Unban %1$s?</string>
+    <string name="unban_requests_deny_title">Turn down %1$s?</string>
+    <string name="unban_requests_deny_text">%1$s stays banned.</string>
+    <string name="unban_requests_answer">Answer (optional)</string>
+    <string name="unban_requests_answer_hint">%1$s sees it.</string>
+    <string name="unban_requests_answer_failed">Twitch did not take the answer. The request is back in the list.</string>
     <string name="chat_history_loading">Loading recent messages…</string>
     <string name="chat_history_failed">Recent messages could not be loaded</string>
 

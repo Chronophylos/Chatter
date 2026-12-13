@@ -148,6 +148,9 @@ class ChatRepository(
     /** What mods did where the user moderates, for the activity page; see [ModActivity]. */
     val modActivity = ModActivity()
 
+    /** Open unban requests where the user moderates; see [UnbanRequests]. */
+    val unbanRequests = UnbanRequests(helix, auth, rooms)
+
     private val channelChanges = ChannelChanges { ch -> channelRepo.info.value[ch].let { it?.title.orEmpty() to it?.game.orEmpty() } }
 
     // --- state touched only on `worker` ---
@@ -314,6 +317,15 @@ class ChatRepository(
             }
         }
         scope.launch(worker) { events.collect(::onEvent) }
+        // The open unban requests of each channel once it is moderated and its id known, which
+        // ROOMSTATE brings after USERSTATE; EventSub keeps them current.
+        scope.launch {
+            var known = emptySet<String>()
+            combine(rooms.moderated, rooms.ready) { moderated, ready -> moderated intersect ready }.collect { moderated ->
+                (moderated - known).forEach { channel -> launch { unbanRequests.load(channel) } }
+                known = moderated
+            }
+        }
         // A mod no more: the held messages are not the user's to decide.
         scope.launch(worker) {
             rooms.moderated.collect {
@@ -321,6 +333,7 @@ class ChatRepository(
                 suspicious.keepOnly(it)
                 penalized.keepOnly(it)
                 modActivity.keepOnly(it)
+                unbanRequests.keepOnly(it)
             }
         }
 
@@ -581,6 +594,7 @@ class ChatRepository(
         suspicious.clear()
         penalized.clear()
         modActivity.clear()
+        unbanRequests.clear()
         modLog.clear()
         ownHolds.clear()
         channelChanges.clear()
@@ -641,6 +655,7 @@ class ChatRepository(
             suspicious.forget(ch)
             penalized.forget(ch)
             modActivity.forget(ch)
+            unbanRequests.forget(ch)
             channelChanges.forget(ch)
             loadedChannels.remove(ch)
             held.remove(ch)
@@ -926,6 +941,9 @@ class ChatRepository(
                 ?.let { suspicious.onMessage(it, event) }
             is EventSubEvent.LowTrustChanged -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
                 ?.let { suspicious.onChanged(it, event.login, event.status) }
+            is EventSubEvent.UnbanRequested -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
+                ?.let { unbanRequests.onRequested(it, event) }
+            is EventSubEvent.UnbanRequestResolved -> rooms.channelOf(event.channelId)?.let { unbanRequests.onResolved(it, event.requestId) }
             is EventSubEvent.ChannelUpdated -> rooms.channelOf(event.channelId)?.let { channel ->
                 val change = channelChanges.changed(channel, event.title, event.category) ?: return@let
                 change.title?.let { system(channel, context.getString(R.string.channel_new_title, it)) }

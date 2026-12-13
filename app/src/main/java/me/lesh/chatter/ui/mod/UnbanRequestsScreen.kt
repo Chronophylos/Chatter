@@ -1,0 +1,249 @@
+package me.lesh.chatter.ui.mod
+
+import android.text.format.DateUtils
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import me.lesh.chatter.R
+import me.lesh.chatter.chat.SendLimits
+import me.lesh.chatter.chat.UnbanRequest
+import me.lesh.chatter.ui.FormSheet
+import me.lesh.chatter.ui.MainViewModel
+import me.lesh.chatter.ui.pill.MessagePillHost
+import me.lesh.chatter.ui.pill.PillTone
+import me.lesh.chatter.ui.pill.showPill
+
+/** The open unban requests of [channel], over the chat; asked for again each time it opens. */
+@Composable
+fun UnbanRequestsScreen(vm: MainViewModel, channel: String, onBack: () -> Unit) {
+    val all by vm.unbanRequests.collectAsStateWithLifecycle()
+    val info by vm.channelInfo.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
+    val say: (Int) -> Unit = { text -> scope.launch { snackbar.showPill(resources.getString(text), PillTone.Error) } }
+    val allowed = vm.answersUnbanRequests
+    LaunchedEffect(channel) { if (allowed) vm.reloadUnbanRequests(channel) { say(R.string.unban_requests_failed) } }
+    UnbanRequestsPage(
+        channelName = info[channel]?.displayName ?: channel,
+        requests = all[channel].orEmpty(),
+        allowed = allowed,
+        onAnswer = { request, approve, answer ->
+            vm.answerUnbanRequest(channel, request, approve, answer) { say(R.string.unban_requests_answer_failed) }
+        },
+        onBack = onBack,
+        snackbar = snackbar,
+    )
+}
+
+/** What the user is about to do with a request, asked in a sheet. */
+private class PendingAnswer(val request: UnbanRequest, val approve: Boolean)
+
+/**
+ * [requests] waiting in [channelName], oldest first, each with what the chatter wrote and, for the
+ * broadcaster, when and why they were banned. Unbanning or turning one down asks first and takes an
+ * answer the chatter sees. Without [allowed] the login is too old, and the page says how to fix that.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun UnbanRequestsPage(
+    channelName: String,
+    requests: List<UnbanRequest>,
+    allowed: Boolean,
+    onAnswer: (UnbanRequest, approve: Boolean, answer: String?) -> Unit,
+    onBack: () -> Unit,
+    snackbar: SnackbarHostState = remember { SnackbarHostState() },
+    now: Long = System.currentTimeMillis(),
+) {
+    var asking by remember { mutableStateOf<PendingAnswer?>(null) }
+    asking?.let { pending ->
+        AnswerSheet(pending, onConfirm = { answer -> onAnswer(pending.request, pending.approve, answer) }, onDismiss = { asking = null })
+    }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { MessagePillHost(snackbar) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.unban_requests_title))
+                        Text(
+                            channelName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when {
+                !allowed -> NoRequests(stringResource(R.string.unban_requests_scopes))
+                requests.isEmpty() -> NoRequests(stringResource(R.string.unban_requests_empty_hint, channelName))
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(requests, key = { it.id }) { request ->
+                        RequestCard(
+                            request,
+                            now,
+                            onUnban = { asking = PendingAnswer(request, approve = true) },
+                            onDeny = { asking = PendingAnswer(request, approve = false) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RequestCard(request: UnbanRequest, now: Long, onUnban: () -> Unit, onDeny: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(request.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            withTime(R.string.unban_requests_asked, request.askedAt, now),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (request.text.isNotBlank()) {
+            Text(request.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        }
+        request.bannedAt?.let { bannedAt ->
+            val banned = withTime(R.string.unban_requests_banned, bannedAt, now)
+            Text(
+                request.banReason?.let { stringResource(R.string.mod_reason, "$banned.", it) } ?: banned,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        ) {
+            TextButton(onClick = onDeny) { Text(stringResource(R.string.unban_requests_deny)) }
+            FilledTonalButton(onClick = onUnban) { Text(stringResource(R.string.unban_requests_unban)) }
+        }
+    }
+}
+
+@Composable
+private fun AnswerSheet(pending: PendingAnswer, onConfirm: (String?) -> Unit, onDismiss: () -> Unit) {
+    val name = pending.request.name
+    var answer by rememberSaveable(pending.request.id) { mutableStateOf("") }
+    FormSheet(
+        title = stringResource(if (pending.approve) R.string.unban_requests_unban_title else R.string.unban_requests_deny_title, name),
+        text = if (pending.approve) null else stringResource(R.string.unban_requests_deny_text, name),
+        confirmLabel = stringResource(if (pending.approve) R.string.unban_requests_unban else R.string.unban_requests_deny),
+        onConfirm = { onConfirm(answer.trim().ifEmpty { null }) },
+        onDismiss = onDismiss,
+    ) {
+        item(key = "answer") {
+            OutlinedTextField(
+                value = answer,
+                // Twitch takes an answer as long as a message.
+                onValueChange = { answer = SendLimits.cut(it) },
+                label = { Text(stringResource(R.string.unban_requests_answer)) },
+                supportingText = { Text(stringResource(R.string.unban_requests_answer_hint, name)) },
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoRequests(hint: String) {
+    Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                ImageVector.vectorResource(R.drawable.ic_lock_open),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(40.dp),
+            )
+            Text(stringResource(R.string.unban_requests_empty), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(
+                hint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/**
+ * [res] with how long ago [at] was. Android writes that as the start of a sentence ("Yesterday",
+ * "Vor 3 Stunden"), so it is lowercased where the text puts something before it.
+ */
+@Composable
+private fun withTime(res: Int, at: Long, now: Long): String {
+    val template = stringResource(res)
+    val ago = DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS).toString()
+    val locale = LocalLocale.current.platformLocale
+    val midSentence = !template.startsWith(TIME)
+    return template.replace(TIME, if (midSentence) ago.replaceFirstChar { it.lowercase(locale) } else ago)
+}
+
+private const val TIME = "%1\$s"
