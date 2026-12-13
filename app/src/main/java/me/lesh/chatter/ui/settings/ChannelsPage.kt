@@ -1,5 +1,6 @@
 package me.lesh.chatter.ui.settings
 
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import androidx.compose.runtime.Composable
@@ -34,29 +35,6 @@ internal fun ChannelsPage(vm: MainViewModel, settings: Settings) {
     // Null while no dialog is open; the key of the combined chat being edited, or "" for a new one.
     var combineTarget by rememberSaveable { mutableStateOf<String?>(null) }
 
-    ManageChannelsPage(
-        pages = pages,
-        groups = groups,
-        info = info,
-        muted = muted,
-        hiddenUnread = hiddenUnread,
-        imageLoader = vm.imageLoader,
-        onMove = vm::moveChannel,
-        onNotify = vm::setChannelNotify,
-        onNotificationSettings = { login ->
-            context.startActivity(
-                Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
-                    .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, ChatNotifier.mentionChannelId(login))
-            )
-        },
-        onUnreadVisible = vm::setChannelUnreadVisible,
-        onRename = { renameTarget = it },
-        onRemove = vm::removeChannel,
-        onAdd = { showAdd = true },
-        onCombine = { combineTarget = "" },
-        onEditGroup = { combineTarget = it },
-    )
     SettingsGroup(R.string.settings_group_switching_channels) {
         item(R.string.settings_channel_tabs) {
             SwitchItem(
@@ -81,6 +59,23 @@ internal fun ChannelsPage(vm: MainViewModel, settings: Settings) {
             )
         }
     }
+    ManageChannelsPage(
+        pages = pages,
+        groups = groups,
+        info = info,
+        muted = muted,
+        hiddenUnread = hiddenUnread,
+        imageLoader = vm.imageLoader,
+        onMove = vm::moveChannel,
+        onNotify = vm::setChannelNotify,
+        onNotificationSettings = { login -> openMentionSettings(context, login) },
+        onUnreadVisible = vm::setChannelUnreadVisible,
+        onRename = { renameTarget = it },
+        onRemove = vm::removeChannel,
+        onAdd = { showAdd = true },
+        onCombine = { combineTarget = "" },
+        onEditGroup = { combineTarget = it },
+    )
     renameTarget?.let { login ->
         RenameChannelSheet(
             login = login,
@@ -110,4 +105,13 @@ internal fun ChannelsPage(vm: MainViewModel, settings: Settings) {
             onDismiss = { combineTarget = null },
         )
     }
+}
+
+/** Both channel management and mention alerts open the same Android notification channel. */
+internal fun openMentionSettings(context: Context, login: String) {
+    context.startActivity(
+        Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
+            .putExtra(AndroidSettings.EXTRA_CHANNEL_ID, ChatNotifier.mentionChannelId(login))
+    )
 }

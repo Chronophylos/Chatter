@@ -43,7 +43,6 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,6 +112,7 @@ import me.lesh.chatter.ui.settings.FiltersPage
 import me.lesh.chatter.ui.settings.ImageHostsPage
 import me.lesh.chatter.ui.settings.KeywordsPage
 import me.lesh.chatter.ui.settings.LiveChannelsPage
+import me.lesh.chatter.ui.settings.MentionChannelsPage
 import me.lesh.chatter.ui.settings.LogScreen
 import me.lesh.chatter.ui.settings.LocalSettingsTarget
 import me.lesh.chatter.ui.settings.ImageUploaderPage
@@ -120,6 +120,7 @@ import me.lesh.chatter.ui.settings.RecentUploadsPage
 import me.lesh.chatter.ui.settings.MediaPage
 import me.lesh.chatter.ui.settings.MessagesPage
 import me.lesh.chatter.ui.settings.NotificationsPage
+import me.lesh.chatter.ui.settings.notificationStatus
 import me.lesh.chatter.ui.settings.Provider
 import me.lesh.chatter.ui.settings.ProviderPage
 import me.lesh.chatter.ui.settings.PostSitePage
@@ -169,7 +170,7 @@ internal enum class SettingsPage(
     Typing(R.string.settings_typing, R.string.settings_typing_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_keyboard) }, CategoryHue.Orange),
     Emotes(R.string.settings_emotes, R.string.settings_emotes_summary, SettingsSection.Chat, { Icons.Default.Face }, CategoryHue.Amber),
     Filters(R.string.settings_filters, R.string.settings_filters_summary, SettingsSection.Channels, { drawableIcon(R.drawable.ic_filter_list) }, CategoryHue.Purple),
-    Channels(R.string.settings_channels, R.string.settings_channels_summary, SettingsSection.Channels, { Icons.Default.Person }, CategoryHue.Teal),
+    Channels(R.string.settings_channels, R.string.settings_channels_summary, SettingsSection.Channels, { drawableIcon(R.drawable.ic_channel) }, CategoryHue.Teal),
     Notifications(R.string.settings_notifications, R.string.settings_notifications_summary, SettingsSection.Channels, { Icons.Default.Notifications }, CategoryHue.Red),
     Media(R.string.settings_media, R.string.settings_media_summary, SettingsSection.Links, { drawableIcon(R.drawable.ic_image) }, CategoryHue.Green),
     Posts(R.string.settings_posts, R.string.settings_posts_summary, SettingsSection.Links, { Icons.Default.Share }, CategoryHue.Sky),
@@ -221,6 +222,7 @@ internal enum class SettingsSubPage(val title: Int) {
     SpecialMessages(R.string.settings_special_messages),
     BotCommands(R.string.settings_bot_commands),
     AppIcons(R.string.settings_app_icon),
+    MentionChannels(R.string.settings_mention_channels),
     LiveChannels(R.string.settings_live_channels),
     Rules(R.string.settings_rules),
     Changelog(R.string.settings_changelog),
@@ -515,6 +517,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 SettingsSubPage.SpecialMessages -> SpecialMessagesPage(settings, vm)
                 SettingsSubPage.BotCommands -> BotCommandsPage(settings, vm)
                 SettingsSubPage.AppIcons -> AppIconsPage(settings, vm)
+                SettingsSubPage.MentionChannels -> MentionChannelsPage(vm)
                 SettingsSubPage.LiveChannels -> LiveChannelsPage(vm)
                 SettingsSubPage.Rules -> RulesPage(vm) { rule = it?.id ?: NEW_RULE }
                 SettingsSubPage.Credits -> CreditsPage()
@@ -546,7 +549,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             }
                         }
                         update?.let { EnterInOrder { UpdateCard(it, shownVersion) { subPage = SettingsSubPage.Update } } }
-                        SettingsHomeList(settings.colorfulCategories, newCategories) { page = it }
+                        SettingsHomeList(settings.colorfulCategories, newCategories, notificationStatus(vm).warning) { page = it }
                     }
                     SettingsPage.Appearance -> AppearancePage(settings, vm) { subPage = it }
                     SettingsPage.Messages -> MessagesPage(settings, vm) { subPage = it }
@@ -666,18 +669,24 @@ internal fun SearchField(modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SettingsHomeList(colorful: Boolean, newCategories: Set<SettingsPage>, open: (SettingsPage) -> Unit) {
+internal fun SettingsHomeList(
+    colorful: Boolean,
+    newCategories: Set<SettingsPage>,
+    notificationWarning: Int?,
+    open: (SettingsPage) -> Unit,
+) {
     SettingsSection.entries.forEach { section ->
         SettingsGroup(section.title) {
             section.pages.forEach { page ->
-                item(page.title) { HomeRow(page, colorful, page in newCategories, open) }
+                val warning = if (page == SettingsPage.Notifications) notificationWarning else null
+                item(page.title) { HomeRow(page, colorful, page in newCategories, warning, open) }
             }
         }
     }
 }
 
 @Composable
-private fun HomeRow(page: SettingsPage, colorful: Boolean, isNew: Boolean, open: (SettingsPage) -> Unit) {
+private fun HomeRow(page: SettingsPage, colorful: Boolean, isNew: Boolean, warning: Int?, open: (SettingsPage) -> Unit) {
     Row(
         Modifier.fillMaxWidth().tileClickable { open(page) }
             .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 7.dp),
@@ -690,9 +699,9 @@ private fun HomeRow(page: SettingsPage, colorful: Boolean, isNew: Boolean, open:
             if (isNew) BadgedTitle(name, FontWeight.Medium) { NewBadge() }
             else Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             Text(
-                stringResource(page.summary),
+                stringResource(warning ?: page.summary),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         NavChevron()

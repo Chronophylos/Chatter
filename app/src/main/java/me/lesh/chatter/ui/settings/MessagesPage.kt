@@ -18,10 +18,7 @@ import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 import kotlin.math.roundToInt
 
-/**
- * What the chat shows, how much of it is kept, what a tap does, the user card, and the screen while
- * reading.
- */
+/** Message types, history and what happens when tapping a message or name. */
 @Composable
 internal fun MessagesPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
     SettingsGroup(R.string.settings_group_in_chat) {
@@ -74,6 +71,9 @@ internal fun MessagesPage(settings: Settings, vm: MainViewModel, open: (Settings
     SettingsGroup(R.string.settings_group_controls, note = R.string.settings_tap_hint) {
         item(R.string.settings_message_tap) { TapActionPicker(R.string.settings_message_tap, settings.messageTap, vm::setMessageTap) }
         item(R.string.settings_name_tap) { TapActionPicker(R.string.settings_name_tap, settings.nameTap, vm::setNameTap) }
+        item(R.string.settings_haptics) {
+            SwitchItem(R.string.settings_haptics, settings.haptics, vm::setHaptics, R.string.settings_haptics_hint)
+        }
     }
     SettingsGroup(R.string.settings_group_user_card) {
         item(R.string.settings_user_card_buttons_first) {
@@ -88,23 +88,6 @@ internal fun MessagesPage(settings: Settings, vm: MainViewModel, open: (Settings
                 R.string.settings_user_card_attachments, settings.userCardAttachments,
                 vm::setUserCardAttachments, R.string.settings_user_card_attachments_hint,
             )
-        }
-    }
-    SettingsGroup(R.string.settings_group_screen) {
-        item(R.string.settings_keep_screen_on) {
-            SwitchItem(
-                R.string.settings_keep_screen_on, settings.keepScreenOn,
-                vm::setKeepScreenOn, R.string.settings_keep_screen_on_hint,
-            )
-        }
-        // Only relevant while the screen is kept on.
-        if (settings.keepScreenOn) {
-            item(R.string.settings_keep_screen_on_when_quiet) {
-                SwitchItem(
-                    R.string.settings_keep_screen_on_when_quiet, settings.keepScreenOnWhenQuiet,
-                    vm::setKeepScreenOnWhenQuiet, R.string.settings_keep_screen_on_when_quiet_hint,
-                )
-            }
         }
     }
 }

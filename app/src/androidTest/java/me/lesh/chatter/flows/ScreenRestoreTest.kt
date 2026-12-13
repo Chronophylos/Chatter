@@ -44,6 +44,8 @@ class ScreenRestoreTest {
             tap(By.desc(app.getString(R.string.settings)))
             expect(By.text(app.getString(R.string.settings_appearance)))
             scrollTo(By.text(app.getString(R.string.settings_filters))).click()
+            expect(By.text(app.getString(R.string.settings_keywords)))
+            expect(By.text(app.getString(R.string.settings_mute_keywords)))
             expect(By.text(app.getString(R.string.settings_rules)))
 
             activity.recreate()
@@ -62,6 +64,7 @@ class ScreenRestoreTest {
 
             activity.recreate()
             expect(inApp)
+            scrollTo(By.text(app.getString(R.string.settings_full_links)))
         }
     }
 
