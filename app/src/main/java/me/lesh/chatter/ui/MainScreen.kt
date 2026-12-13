@@ -585,6 +585,7 @@ private fun ChatInput(
         chatModes = chatModes,
         onChatModes = vm::changeChatModes,
         onModActivity = vm.sendChannel?.takeIf { it in modChannels }?.let { channel -> { vm.openModActivity.value = channel } },
+        onChatters = vm.sendChannel?.takeIf { it in modChannels && vm.listsChatters }?.let { channel -> { vm.openChatters.value = channel } },
         buildStripe = settings.buildStripe,
         sendLater = sendLater(vm),
         replyPictureUrl = replyPictureUrl(vm),

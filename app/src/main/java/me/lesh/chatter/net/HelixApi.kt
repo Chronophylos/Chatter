@@ -177,11 +177,12 @@ class HelixApi(
      * Who is in a channel's chat. Twitch only answers where the user is moderator or broadcaster;
      * stops after [limit], since big channels have far more chatters than are worth keeping.
      */
-    suspend fun chatters(channelId: String, moderatorId: String, limit: Int = 1000): List<HelixChatter> {
+    suspend fun chatters(channelId: String, moderatorId: String, limit: Int = 1000): HelixChatters {
         val all = ArrayList<HelixChatter>()
         var cursor: String? = null
+        var total = 0
         do {
-            val page = http.getJson<HelixPagedList<HelixChatter>>(
+            val page = http.getJson<HelixChatterPage>(
                 url(
                     "chat/chatters", "broadcaster_id" to channelId, "moderator_id" to moderatorId,
                     "first" to "1000", "after" to cursor,
@@ -189,9 +190,10 @@ class HelixApi(
                 headers(),
             )
             all += page.data
+            total = page.total
             cursor = page.pagination?.cursor
         } while (!cursor.isNullOrEmpty() && all.size < limit)
-        return all
+        return HelixChatters(all, maxOf(total, all.size))
     }
 
     /** The users the logged-in user blocked on Twitch. Paginated. */
@@ -623,6 +625,17 @@ data class HelixChatter(
     @SerialName("user_login") val userLogin: String = "",
     @SerialName("user_name") val userName: String = "",
 )
+
+/** One page of a channel's chatter list; [total] counts everyone, past the pages not fetched. */
+@Serializable
+data class HelixChatterPage(
+    val data: List<HelixChatter> = emptyList(),
+    val pagination: Pagination? = null,
+    val total: Int = 0,
+)
+
+/** The chatters fetched, and how many there are in all. */
+data class HelixChatters(val users: List<HelixChatter>, val total: Int)
 
 /** A mod or VIP of a channel. */
 @Serializable

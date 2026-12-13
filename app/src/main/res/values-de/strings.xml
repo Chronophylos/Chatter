@@ -84,6 +84,23 @@
     <string name="mod_activity_penalties">Bans &amp; Timeouts</string>
     <string name="mod_activity_deleted">Gelöscht</string>
     <string name="mod_activity_other">Sonstiges</string>
+    <string name="chatters_menu">Viewer</string>
+    <string name="chatters_title">Viewer</string>
+    <plurals name="chatters_count">
+        <item quantity="one">%1$d in %2$s</item>
+        <item quantity="other">%1$d in %2$s</item>
+    </plurals>
+    <string name="chatters_search">Namen suchen</string>
+    <string name="chatters_refresh">Neu laden</string>
+    <string name="chatters_failed">Twitch hat nicht gesagt, wer im Chat ist</string>
+    <string name="chatters_scopes">Melde dich unter Einstellungen → Konto neu an, um zu sehen, wer im Chat ist.</string>
+    <string name="chatters_none">Niemand im Chat</string>
+    <string name="chatters_no_match">Niemand mit diesem Namen</string>
+    <plurals name="chatters_more">
+        <item quantity="one">Twitch nennt %1$d weiteren, der nicht gezeigt wird.</item>
+        <item quantity="other">Twitch nennt %1$d weitere, die nicht gezeigt werden.</item>
+    </plurals>
+    <string name="chatters_hint">Tippe auf einen Namen, um ihn zu erwähnen.</string>
     <string name="chat_history_loading">Lade Chatverlauf…</string>
     <string name="chat_history_failed">Chatverlauf konnte nicht geladen werden</string>
 

@@ -27,6 +27,7 @@ private fun Menu(dark: Boolean, mod: Boolean) {
                 scheduled = 0,
                 onScheduled = {},
                 onModActivity = if (mod) ({}) else null,
+                onChatters = if (mod) ({}) else null,
                 modifier = Modifier.padding(8.dp),
             )
         }
