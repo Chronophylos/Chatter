@@ -66,3 +66,9 @@ class ChatterRegistry {
         const val MAX_CHATTERS = 500
     }
 }
+
+/** Who Twitch lists in a chat: [entries] as far as fetched, [total] counting everyone. */
+data class ChatterList(val entries: List<Entry>, val total: Int) {
+    /** [login] in lower case. */
+    data class Entry(val login: String, val name: String)
+}

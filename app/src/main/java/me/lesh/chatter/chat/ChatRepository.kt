@@ -145,6 +145,12 @@ class ChatRepository(
     /** Who was timed out or banned where the user moderates; see [PenalizedChatters]. */
     val penalized = PenalizedChatters()
 
+    /** What mods did where the user moderates, for the activity page; see [ModActivity]. */
+    val modActivity = ModActivity()
+
+    /** Open unban requests where the user moderates; see [UnbanRequests]. */
+    val unbanRequests = UnbanRequests(helix, auth, rooms)
+
     private val channelChanges = ChannelChanges { ch -> channelRepo.info.value[ch].let { it?.title.orEmpty() to it?.game.orEmpty() } }
 
     // --- state touched only on `worker` ---
@@ -311,12 +317,23 @@ class ChatRepository(
             }
         }
         scope.launch(worker) { events.collect(::onEvent) }
+        // The open unban requests of each channel once it is moderated and its id known, which
+        // ROOMSTATE brings after USERSTATE; EventSub keeps them current.
+        scope.launch {
+            var known = emptySet<String>()
+            combine(rooms.moderated, rooms.ready) { moderated, ready -> moderated intersect ready }.collect { moderated ->
+                (moderated - known).forEach { channel -> launch { unbanRequests.load(channel) } }
+                known = moderated
+            }
+        }
         // A mod no more: the held messages are not the user's to decide.
         scope.launch(worker) {
             rooms.moderated.collect {
                 autoMod.keepOnly(it)
                 suspicious.keepOnly(it)
                 penalized.keepOnly(it)
+                modActivity.keepOnly(it)
+                unbanRequests.keepOnly(it)
             }
         }
 
@@ -576,6 +593,8 @@ class ChatRepository(
         autoMod.clear()
         suspicious.clear()
         penalized.clear()
+        modActivity.clear()
+        unbanRequests.clear()
         modLog.clear()
         ownHolds.clear()
         channelChanges.clear()
@@ -635,6 +654,8 @@ class ChatRepository(
             autoMod.forget(ch)
             suspicious.forget(ch)
             penalized.forget(ch)
+            modActivity.forget(ch)
+            unbanRequests.forget(ch)
             channelChanges.forget(ch)
             loadedChannels.remove(ch)
             held.remove(ch)
@@ -709,7 +730,7 @@ class ChatRepository(
                     rooms.setId(channel, id)
                     loadEmotesAndBadges(id)
                 } ?: return
-                loadChatters(channel, id)
+                fetchChatters(channel, id)
                 // With kept emotes only the badges are waited for, and only briefly.
                 withTimeoutOrNull(if (kept) BADGES_BEFORE_HISTORY_MS else EMOTES_BEFORE_HISTORY_MS) { listLoad.join() }
             }
@@ -734,25 +755,40 @@ class ChatRepository(
     }
 
     /**
+     * Who is in [channel]'s chat right now, as Twitch lists them where the user moderates; null
+     * when Twitch did not say. Also what name autocomplete offers from then on.
+     */
+    suspend fun chattersIn(channel: String): ChatterList? {
+        // Right after a start the page can open before the channel's ROOMSTATE.
+        val channelId = rooms.id(channel) ?: channelRepo.info.value[channel]?.id ?: return null
+        return fetchChatters(channel, channelId)
+    }
+
+    /**
      * Twitch's chatter list. It only answers where the user moderates, so failures are normal and
      * not reported.
      */
-    private suspend fun loadChatters(channel: String, channelId: String) {
-        val account = auth.account ?: return
+    private suspend fun fetchChatters(channel: String, channelId: String): ChatterList? {
+        val account = auth.account ?: return null
         // Without the scope every join would just get a 401.
-        if (!TwitchScopes.allows(account.scopes, "moderator:read:chatters")) return
-        val userId = account.userId
-        val users = try {
-            helix.chatters(channelId, userId)
+        if (!TwitchScopes.allows(account.scopes, CHATTERS_SCOPE)) return null
+        val fetched = try {
+            helix.chatters(channelId, account.userId)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppLog.d(TAG, "No chatter list for ${AppLog.channel(channel)}: ${e.message}")
-            return
+            return null
         }
+        val names = fetched.users.associate { it.userLogin.lowercase() to it.userName.ifEmpty { it.userLogin } }
         withContext(worker) {
-            if (channel !in joinedChannels) return@withContext
-            chatterRegistry.setPresent(channel, users.associate { it.userLogin.lowercase() to it.userName.ifEmpty { it.userLogin } })
+            if (channel in joinedChannels) chatterRegistry.setPresent(channel, names)
         }
+        return ChatterList(names.map { (login, name) -> ChatterList.Entry(login, name) }, fetched.total)
     }
+
+    /** Whether the login lets Chatter list who is in a chat; older logins do not. */
+    val listsChatters: Boolean get() = TwitchScopes.allows(auth.account?.scopes, CHATTERS_SCOPE)
 
     /**
      * Loads recent messages from the recent-messages service and merges them by time. The gap after
@@ -894,6 +930,7 @@ class ChatRepository(
             is EventSubEvent.Moderation -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }?.let {
                 modLog.fromEventSub(it, event.moderator, event.action)
                 penalized.onModAction(it, event.action)
+                modActivity.record(it, event.moderator, event.action)
             }
             is EventSubEvent.OwnMessageHeld -> {
                 val login = auth.account?.login ?: return
@@ -904,6 +941,9 @@ class ChatRepository(
                 ?.let { suspicious.onMessage(it, event) }
             is EventSubEvent.LowTrustChanged -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
                 ?.let { suspicious.onChanged(it, event.login, event.status) }
+            is EventSubEvent.UnbanRequested -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }
+                ?.let { unbanRequests.onRequested(it, event) }
+            is EventSubEvent.UnbanRequestResolved -> rooms.channelOf(event.channelId)?.let { unbanRequests.onResolved(it, event.requestId) }
             is EventSubEvent.ChannelUpdated -> rooms.channelOf(event.channelId)?.let { channel ->
                 val change = channelChanges.changed(channel, event.title, event.category) ?: return@let
                 change.title?.let { system(channel, context.getString(R.string.channel_new_title, it)) }
@@ -960,6 +1000,7 @@ class ChatRepository(
     }
 
     private companion object {
+        const val CHATTERS_SCOPE = "moderator:read:chatters"
         const val TAG = "ChatRepository"
 
         /** How long channels of one [priority] load before the next ones start. */

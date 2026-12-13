@@ -74,6 +74,20 @@ sealed interface EventSubEvent {
 
     /** A mod set a chatter to monitored or restricted, or back. Twitch's own flags do not come this way. */
     data class LowTrustChanged(override val channelId: String, val login: String, val status: LowTrust) : EventSubEvent
+
+    /** A banned chatter asked to be unbanned. [createdAt] is epoch millis. */
+    data class UnbanRequested(
+        override val channelId: String,
+        val requestId: String,
+        val userId: String,
+        val login: String,
+        val displayName: String,
+        val text: String,
+        val createdAt: Long,
+    ) : EventSubEvent
+
+    /** An unban request was approved, denied, or taken back by the chatter. */
+    data class UnbanRequestResolved(override val channelId: String, val requestId: String) : EventSubEvent
 }
 
 /** Why AutoMod held a message. */
@@ -150,6 +164,19 @@ internal sealed interface EventSubFrame {
                     EventSubEvent.Moderation(channelId, moderator, action)
                 }
                 "channel.suspicious_user.message" -> suspiciousMessage(channelId, e)
+                "channel.unban_request.create" -> {
+                    val login = e.str("user_login") ?: return null
+                    EventSubEvent.UnbanRequested(
+                        channelId = channelId,
+                        requestId = e.str("id") ?: return null,
+                        userId = e.str("user_id").orEmpty(),
+                        login = login,
+                        displayName = e.str("user_name")?.ifEmpty { null } ?: login,
+                        text = e.str("text").orEmpty(),
+                        createdAt = time(e.str("created_at")) ?: sentAt ?: System.currentTimeMillis(),
+                    )
+                }
+                "channel.unban_request.resolve" -> e.str("id")?.let { EventSubEvent.UnbanRequestResolved(channelId, it) }
                 "channel.suspicious_user.update" -> {
                     val login = e.str("user_login") ?: return null
                     val status = lowTrust(e.str("low_trust_status")) ?: return null

@@ -71,4 +71,15 @@ class EventSubPlanTest {
         val without = EventSubPlan.subscriptions("me", scopes = setOf("moderator:manage:suspicious_users"), moderated = listOf("10"))
         assertTrue(without.none { it.type.startsWith("channel.suspicious_user.") })
     }
+
+    @Test
+    fun aModHearsOfUnbanRequestsWhereTheLoginAllowsIt() {
+        val subs = EventSubPlan.subscriptions("me", scopes = setOf(EventSubPlan.UNBAN_REQUESTS_SCOPE), moderated = listOf("10"))
+        assertEquals(
+            listOf("channel.unban_request.create", "channel.unban_request.resolve"),
+            subs.filter { it.type.startsWith("channel.unban_request.") }.map { it.type },
+        )
+        val without = EventSubPlan.subscriptions("me", scopes = setOf("chat:read"), moderated = listOf("10"))
+        assertTrue(without.none { it.type.startsWith("channel.unban_request.") })
+    }
 }

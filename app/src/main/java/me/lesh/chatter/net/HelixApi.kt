@@ -177,11 +177,12 @@ class HelixApi(
      * Who is in a channel's chat. Twitch only answers where the user is moderator or broadcaster;
      * stops after [limit], since big channels have far more chatters than are worth keeping.
      */
-    suspend fun chatters(channelId: String, moderatorId: String, limit: Int = 1000): List<HelixChatter> {
+    suspend fun chatters(channelId: String, moderatorId: String, limit: Int = 1000): HelixChatters {
         val all = ArrayList<HelixChatter>()
         var cursor: String? = null
+        var total = 0
         do {
-            val page = http.getJson<HelixPagedList<HelixChatter>>(
+            val page = http.getJson<HelixChatterPage>(
                 url(
                     "chat/chatters", "broadcaster_id" to channelId, "moderator_id" to moderatorId,
                     "first" to "1000", "after" to cursor,
@@ -189,9 +190,10 @@ class HelixApi(
                 headers(),
             )
             all += page.data
+            total = page.total
             cursor = page.pagination?.cursor
         } while (!cursor.isNullOrEmpty() && all.size < limit)
-        return all
+        return HelixChatters(all, maxOf(total, all.size))
     }
 
     /** The users the logged-in user blocked on Twitch. Paginated. */
@@ -257,6 +259,31 @@ class HelixApi(
             }
         }
         http.send("POST", url("moderation/warnings", "broadcaster_id" to channelId, "moderator_id" to modId), headers(), body.toString())
+    }
+
+    /** The unban requests of a channel no mod answered yet, oldest first as Twitch lists them. */
+    suspend fun pendingUnbanRequests(channelId: String, modId: String): List<HelixUnbanRequest> =
+        allPages("moderation/unban_requests", "broadcaster_id" to channelId, "moderator_id" to modId, "status" to "pending", "first" to "100")
+
+    /** Approves or denies an unban request; [answer] is shown to the chatter. */
+    suspend fun resolveUnbanRequest(channelId: String, modId: String, requestId: String, approve: Boolean, answer: String?) {
+        http.send(
+            "PATCH",
+            url(
+                "moderation/unban_requests", "broadcaster_id" to channelId, "moderator_id" to modId,
+                "unban_request_id" to requestId, "status" to if (approve) "approved" else "denied",
+                "resolution_text" to answer?.takeIf { it.isNotBlank() },
+            ),
+            headers(),
+        )
+    }
+
+    /** When and why [userIds] were banned. Twitch answers the broadcaster only, not the mods. */
+    suspend fun bans(broadcasterId: String, userIds: List<String>): List<HelixBan> = userIds.chunked(100).flatMap { batch ->
+        http.getJson<HelixList<HelixBan>>(
+            url("moderation/banned", "broadcaster_id" to broadcasterId, *batch.map { "user_id" to it }.toTypedArray()),
+            headers(),
+        ).data
     }
 
     /** Shield Mode applies the stricter settings the broadcaster chose for an attack, or Twitch's own. */
@@ -622,6 +649,40 @@ data class HelixChatter(
     @SerialName("user_id") val userId: String,
     @SerialName("user_login") val userLogin: String = "",
     @SerialName("user_name") val userName: String = "",
+)
+
+/** One page of a channel's chatter list; [total] counts everyone, past the pages not fetched. */
+@Serializable
+data class HelixChatterPage(
+    val data: List<HelixChatter> = emptyList(),
+    val pagination: Pagination? = null,
+    val total: Int = 0,
+)
+
+/** The chatters fetched, and how many there are in all. */
+data class HelixChatters(val users: List<HelixChatter>, val total: Int)
+
+/** A banned chatter's request to be unbanned. */
+@Serializable
+data class HelixUnbanRequest(
+    val id: String,
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("user_login") val userLogin: String = "",
+    @SerialName("user_name") val userName: String = "",
+    val text: String = "",
+    /** RFC 3339. */
+    @SerialName("created_at") val createdAt: String? = null,
+)
+
+/** A ban, as the broadcaster sees it. */
+@Serializable
+data class HelixBan(
+    @SerialName("user_id") val userId: String,
+    /** RFC 3339. */
+    @SerialName("created_at") val createdAt: String? = null,
+    /** RFC 3339; empty for a ban without end. */
+    @SerialName("expires_at") val expiresAt: String? = null,
+    val reason: String = "",
 )
 
 /** A mod or VIP of a channel. */

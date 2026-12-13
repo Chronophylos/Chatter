@@ -22,6 +22,9 @@ comments, commits, changelog entries, pull requests, docs — is in English.
    above. Only the debug build follows them (`ui/DevLink.kt`):
    - `chat`, `chat/<channel>`: the chat, on one of the open channels
    - `channel/<channel>`: a channel's page
+   - `mod-activity/<channel>`: what mods did in a channel you moderate
+   - `chatters/<channel>`: who is in the chat of a channel you moderate
+   - `unban-requests/<channel>`: the open unban requests of a channel you moderate
    - `inbox`, `inbox/whispers`, `inbox/saved`
    - `settings`, `settings/<page>`, `settings/<page>/<sub-page>`: names from `SettingsPage` and
      `SettingsSubPage` in `SettingsScreen.kt`, in any case, e.g. `settings/filters/mute-keywords`

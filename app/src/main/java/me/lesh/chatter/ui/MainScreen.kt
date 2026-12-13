@@ -548,6 +548,7 @@ private fun ChatInput(
     }
     val roomStates by vm.roomStates.collectAsStateWithLifecycle()
     val modChannels by vm.modChannels.collectAsStateWithLifecycle()
+    val unbanRequests by vm.unbanRequests.collectAsStateWithLifecycle()
     val snippets by vm.snippets.collectAsStateWithLifecycle()
     val savedMessages by vm.savedMessages.collectAsStateWithLifecycle()
     val chatModes = vm.sendChannel
@@ -584,6 +585,11 @@ private fun ChatInput(
         onSendChannel = vm::selectSendChannel,
         chatModes = chatModes,
         onChatModes = vm::changeChatModes,
+        onModActivity = vm.sendChannel?.takeIf { it in modChannels }?.let { channel -> { vm.openModActivity.value = channel } },
+        onChatters = vm.sendChannel?.takeIf { it in modChannels && vm.listsChatters }?.let { channel -> { vm.openChatters.value = channel } },
+        onUnbanRequests = vm.sendChannel?.takeIf { it in modChannels && vm.answersUnbanRequests }
+            ?.let { channel -> { vm.openUnbanRequests.value = channel } },
+        unbanRequests = vm.sendChannel?.let { unbanRequests[it]?.size } ?: 0,
         buildStripe = settings.buildStripe,
         sendLater = sendLater(vm),
         replyPictureUrl = replyPictureUrl(vm),

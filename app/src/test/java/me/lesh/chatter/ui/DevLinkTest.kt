@@ -13,6 +13,10 @@ class DevLinkTest {
         assertEquals(DevLink.Chat(null), DevLink.parse("chatter-dev://chat"))
         assertEquals(DevLink.Chat("xqc"), DevLink.parse("chatter-dev://chat/XQC"))
         assertEquals(DevLink.ChannelPage("xqc"), DevLink.parse("chatter-dev://channel/xqc/"))
+        assertEquals(DevLink.ModActivity("xqc"), DevLink.parse("chatter-dev://mod-activity/XQC"))
+        assertNull(DevLink.parse("chatter-dev://mod-activity"))
+        assertEquals(DevLink.Chatters("xqc"), DevLink.parse("chatter-dev://chatters/xqc"))
+        assertEquals(DevLink.UnbanRequests("xqc"), DevLink.parse("chatter-dev://unban-requests/xqc"))
     }
 
     @Test

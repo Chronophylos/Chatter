@@ -32,6 +32,8 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
+import me.lesh.chatter.chat.ChatterList
+import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ChatItem
@@ -60,6 +62,7 @@ import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.emotes.EmoteOwner
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.emotes.HiddenEmote
+import me.lesh.chatter.eventsub.EventSubPlan
 import me.lesh.chatter.ui.chat.PlannedTime
 import me.lesh.chatter.net.HelixBlockedUser
 import me.lesh.chatter.net.HelixChannelSearch
@@ -212,6 +215,51 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** Who was seen timed out or banned where the user moderates, per channel by lowercase login. */
     val penalizedChatters = c.chat.penalized.penalties
+
+    /** What mods did this session where the user moderates, per channel, newest first. */
+    val modActivity = c.chat.modActivity.entries
+
+    /** The channel whose mod activity page is open over the chat; null while none is. */
+    val openModActivity = MutableStateFlow<String?>(null)
+
+    /** The channel whose chatter list is open over the chat; null while none is. */
+    val openChatters = MutableStateFlow<String?>(null)
+
+    /** Whether the login lets Chatter list who is in a chat; older logins do not. */
+    val listsChatters: Boolean get() = c.chat.listsChatters
+
+    /** Who is in [channel]'s chat right now; null when Twitch did not say. */
+    suspend fun chattersIn(channel: String): ChatterList? = c.chat.chattersIn(channel)
+
+    /** Puts @[name] into the input, to write in [channel]. */
+    fun mentionName(channel: String, name: String) {
+        if (settings.value.readOnly) return
+        selectSendChannel(channel)
+        val (text, cursor) = Autocomplete.insert(input.text, input.selection.start, "@$name")
+        composer.input = TextFieldValue(text, TextRange(cursor))
+    }
+
+    /** Open unban requests where the user moderates, per channel, oldest first. */
+    val unbanRequests = c.chat.unbanRequests.pending
+
+    /** The channel whose unban requests are open over the chat; null while none is. */
+    val openUnbanRequests = MutableStateFlow<String?>(null)
+
+    /** Whether the login lets Chatter read and answer unban requests; older logins do not. */
+    val answersUnbanRequests: Boolean get() = c.chat.unbanRequests.allowed
+
+    /** Asks Twitch again for [channel]'s open unban requests; [onFailed] if that did not work. */
+    fun reloadUnbanRequests(channel: String, onFailed: () -> Unit) {
+        viewModelScope.launch { if (!c.chat.unbanRequests.load(channel)) onFailed() }
+    }
+
+    /** Unbans the chatter of [request] or turns them down, with [answer] for them; [onFailed] if Twitch refused. */
+    fun answerUnbanRequest(channel: String, request: UnbanRequest, approve: Boolean, answer: String?, onFailed: () -> Unit) {
+        viewModelScope.launch { if (!c.chat.unbanRequests.resolve(channel, request, approve, answer)) onFailed() }
+    }
+
+    /** Whether the login lets Twitch tell Chatter what mods do; older logins do not. */
+    val readsModeration: Boolean get() = EventSubPlan.readsModeration(c.auth.account?.scopes)
 
     /** Ends the timeout or ban of [item]'s author; if Twitch refuses, the chat says why. */
     fun liftPenalty(item: ChatItem) {
@@ -777,9 +825,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun mention(item: ChatItem): Boolean {
         if (settings.value.readOnly) return false
         val name = item.displayName ?: item.login ?: return false
-        selectSendChannel(item.channel)
-        val (text, cursor) = Autocomplete.insert(input.text, input.selection.start, "@$name")
-        composer.input = TextFieldValue(text, TextRange(cursor))
+        mentionName(item.channel, name)
         return true
     }
 
