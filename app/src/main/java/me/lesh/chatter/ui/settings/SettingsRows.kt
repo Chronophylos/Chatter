@@ -157,18 +157,21 @@ internal fun SwitchItem(res: Int, checked: Boolean, onChange: (Boolean) -> Unit,
     )
 }
 
-/** Entry to a word list: what it is for and how many words it has. */
+/** Keep the explanation visible even when the list has entries. */
 @Composable
-internal fun KeywordListItem(title: Int, summary: Int, words: List<String>, onClick: () -> Unit) {
+internal fun CountedListItem(title: Int, summary: Int, count: Int, countLabel: Int, onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(stringResource(title)) },
-        supportingContent = {
-            Text(
-                if (words.isEmpty()) stringResource(summary)
-                else pluralStringResource(R.plurals.keywords_count, words.size, words.size)
-            )
+        supportingContent = { Text(stringResource(summary)) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (count > 0) {
+                    Text(pluralStringResource(countLabel, count, count))
+                    Spacer(Modifier.width(4.dp))
+                }
+                NavChevron()
+            }
         },
-        trailingContent = { NavChevron() },
         colors = transparentItem(),
         modifier = Modifier.tileClickable(onClick = onClick),
     )

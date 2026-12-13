@@ -67,14 +67,10 @@ internal fun AppearancePage(settings: Settings, vm: MainViewModel, open: (Settin
                 SwitchItem(R.string.settings_pure_black, settings.pureBlack, vm::setPureBlack, R.string.settings_pure_black_hint)
             }
         }
-        item(R.string.settings_highlight_color) { HighlightColorPicker(settings.highlightColor, vm::setHighlightColor) }
-        item(R.string.settings_name_colors) { NameColorPicker(settings.nameColors, vm::setNameColors) }
-    }
-    SettingsGroup {
         item(R.string.settings_app_icon) { AppIconItem(vm) { open(SettingsSubPage.AppIcons) } }
     }
 
-    // Everything that changes how the chat looks, under one preview that shows it.
+    // The preview updates as the text size slider moves.
     var fontSize by remember(settings.fontSize) { mutableFloatStateOf(settings.fontSize) }
     SettingsGroup(R.string.settings_group_text) {
         item {
@@ -85,9 +81,7 @@ internal fun AppearancePage(settings: Settings, vm: MainViewModel, open: (Settin
         item(R.string.settings_line_spacing) {
             SegmentedItem(R.string.settings_line_spacing, settings.lineSpacing, LINE_SPACINGS, vm::setLineSpacing)
         }
-        item(R.string.settings_emote_size) {
-            SegmentedItem(R.string.settings_emote_size, settings.emoteSize, EMOTE_SIZES, vm::setEmoteSize)
-        }
+        emoteSize(settings.emoteSize, vm::setEmoteSize)
         item(R.string.settings_message_dividers) {
             SwitchItem(
                 R.string.settings_message_dividers, settings.messageDividers,
@@ -100,8 +94,28 @@ internal fun AppearancePage(settings: Settings, vm: MainViewModel, open: (Settin
                 vm::setAlternateBackground, R.string.settings_alternate_background_hint,
             )
         }
-        item(R.string.settings_timestamps) { TimestampPicker(settings.timestamps, vm::setTimestamps) }
+    }
+    SettingsGroup(R.string.settings_group_names) {
+        item(R.string.settings_name_colors) { NameColorPicker(settings.nameColors, vm::setNameColors) }
         item(R.string.settings_name_style) { NameStylePicker(settings.nameStyle, vm::setNameStyle) }
+        item(R.string.settings_timestamps) { TimestampPicker(settings.timestamps, vm::setTimestamps) }
+    }
+    SettingsGroup(R.string.settings_group_screen) {
+        item(R.string.settings_keep_screen_on) {
+            SwitchItem(
+                R.string.settings_keep_screen_on, settings.keepScreenOn,
+                vm::setKeepScreenOn, R.string.settings_keep_screen_on_hint,
+            )
+        }
+        // Only relevant while the screen is kept on.
+        if (settings.keepScreenOn) {
+            item(R.string.settings_keep_screen_on_when_quiet) {
+                SwitchItem(
+                    R.string.settings_keep_screen_on_when_quiet, settings.keepScreenOnWhenQuiet,
+                    vm::setKeepScreenOnWhenQuiet, R.string.settings_keep_screen_on_when_quiet_hint,
+                )
+            }
+        }
     }
 }
 
@@ -221,6 +235,13 @@ internal val LINE_SPACINGS = listOf(
     LineSpacing.Normal to R.string.line_spacing_normal,
     LineSpacing.Roomy to R.string.line_spacing_roomy,
 )
+
+/** The same choice beside the chat preview and in the emote settings. */
+internal fun GroupScope.emoteSize(selected: EmoteSize, onSelect: (EmoteSize) -> Unit) {
+    item(R.string.settings_emote_size) {
+        SegmentedItem(R.string.settings_emote_size, selected, EMOTE_SIZES, onSelect)
+    }
+}
 
 private val EMOTE_SIZES = listOf(
     EmoteSize.Normal to R.string.emote_size_normal,

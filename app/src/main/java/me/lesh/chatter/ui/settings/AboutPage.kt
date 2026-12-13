@@ -254,7 +254,7 @@ internal fun AboutPage(settings: Settings, vm: MainViewModel, open: (SettingsSub
         }
     }
     // Only the GitHub APK has this; Play updates its own installs.
-    if (BuildConfig.UPDATE_CHECK) SettingsGroup {
+    if (BuildConfig.UPDATE_CHECK) SettingsGroup(R.string.settings_group_updates) {
         item(R.string.settings_update_check) {
             SwitchItem(
                 R.string.settings_update_check,

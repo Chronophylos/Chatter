@@ -1,6 +1,8 @@
 package me.lesh.chatter.ui.settings
 
+import me.lesh.chatter.R
 import me.lesh.chatter.settings.Settings
+import me.lesh.chatter.ui.SettingsSubPage
 import me.lesh.chatter.ui.SettingsPage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -31,25 +33,32 @@ class SettingsSearchPageTest {
     )
     private val textSize = SearchEntry(TEXT_SIZE, SearchPlace(messages))
 
-    // Out of order on purpose: the ranking, not the index, puts the page first.
+    // A title match should beat a hint even when the hint comes first.
     private val index = listOf(pureBlack, textSize, named, page)
 
     private fun search(query: String) = searchSettings(query, { strings.getValue(it) }, index)
 
     @Test
-    fun pagesComeFirstThenTitlesThenWhatOnlyMentionsTheQuery() {
+    fun titleMatchesComeBeforePagesAndHintsThatMentionTheQuery() {
         val results = search("colors")
-        assertEquals(listOf(page, named, pureBlack), results.map { it.entry })
+        assertEquals(listOf(named, pureBlack, page), results.map { it.entry })
         assertEquals(
-            listOf("Appearance", "Name colors", "Pure black"),
+            listOf("Name colors", "Pure black", "Appearance"),
             results.map { it.title },
         )
     }
 
     @Test
+    fun exactTitlesBeatLongerTitlesEvenWhenTypedWithSpacesOrDifferentCase() {
+        val colors = SearchEntry(COLORS, SearchPlace(appearance))
+        val results = searchSettings(" COLORS ", { strings.getValue(it) }, index + colors)
+        assertEquals(listOf(colors, named, pureBlack, page), results.map { it.entry })
+    }
+
+    @Test
     fun theSubtitleSaysWhyAResultMatched() {
         assertEquals(
-            listOf("Theme and text · Colors", "Appearance › Colors", "Appearance · Darker colors on OLED screens"),
+            listOf("Appearance › Colors", "Appearance · Darker colors on OLED screens", "Theme and text · Colors"),
             search("colors").map { it.subtitle },
         )
     }
@@ -69,10 +78,116 @@ class SettingsSearchPageTest {
 
     @Test
     fun aHiddenSettingOpensAtTheOneThatShowsIt() {
-        assertEquals(THEME, pureBlack.openAt(Settings(), dark = false))
-        assertEquals(PURE_BLACK, pureBlack.openAt(Settings(), dark = true))
-        assertEquals(NAME_COLORS, named.openAt(Settings(), dark = false))
-        assertNull(page.openAt(Settings(), dark = false))
+        assertEquals(THEME, pureBlack.openAt(Settings(), dark = false).key)
+        assertEquals(PURE_BLACK, pureBlack.openAt(Settings(), dark = true).key)
+        assertEquals(NAME_COLORS, named.openAt(Settings(), dark = false).key)
+        assertNull(page.openAt(Settings(), dark = false).key)
+    }
+
+    @Test
+    fun aPaintsResultOpensTheProviderAndPointsAtBadgesWhenTheyAreOff() {
+        val paints = SEARCH_INDEX.single { it.title == R.string.settings_seventv_paints }
+        assertEquals(SettingsSubPage.ProviderSevenTv, paints.place.subPage)
+        assertEquals(R.string.settings_seventv_paints, paints.openAt(Settings(), dark = false).key)
+        assertEquals(
+            SearchTarget(R.string.settings_provider_badges, SettingsSubPage.ProviderSevenTv),
+            paints.openAt(Settings(badgeProviders = emptySet()), dark = false),
+        )
+    }
+
+    @Test
+    fun theTwoWordListsHaveDifferentDestinations() {
+        val mute = SEARCH_INDEX.single { it.title == R.string.settings_mute_keywords }
+        val mention = SEARCH_INDEX.single { it.title == R.string.settings_keywords }
+        assertEquals(SettingsSubPage.MuteKeywords, mute.place.subPage)
+        assertEquals(SettingsSubPage.MentionKeywords, mention.place.subPage)
+    }
+
+    @Test
+    fun aResultNamesItsSectionAndPage() {
+        val page = SettingsPage.Storage
+        val names = mapOf(
+            R.string.settings_section_data to "Your data",
+            page.title to "Storage & data",
+            R.string.storage_clear_cache to "Clear cache",
+        )
+        val entry = SearchEntry(R.string.storage_clear_cache, SearchPlace(page))
+        val match = searchSettings("data cache", names::getValue, listOf(entry)).single()
+        assertEquals("Your data › Storage & data", match.subtitle)
+    }
+
+    @Test
+    fun sevenTvLoginDoesNotDependOnLinkPreviews() {
+        val login = SEARCH_INDEX.single { it.title == R.string.settings_seventv_login }
+        assertEquals(SettingsPage.Emotes, login.page)
+        assertEquals(
+            SearchTarget(login.title, SettingsSubPage.ProviderSevenTv),
+            login.openAt(Settings(postSites = emptySet()), dark = false),
+        )
+    }
+
+    @Test
+    fun relatedSettingsHaveOneHome() {
+        fun expect(page: SettingsPage, vararg titles: Int) {
+            titles.forEach { title -> assertEquals(page, SEARCH_INDEX.single { it.title == title }.page) }
+        }
+        expect(SettingsPage.Filters, R.string.settings_keywords, R.string.settings_mute_keywords,
+            R.string.settings_highlight_color, R.string.settings_rules, R.string.settings_blocked_users)
+        expect(SettingsPage.Appearance, R.string.settings_keep_screen_on, R.string.settings_keep_screen_on_when_quiet)
+        expect(SettingsPage.Notifications, R.string.settings_close_with_app, R.string.settings_mention_channels, R.string.settings_live_channels)
+        expect(SettingsPage.Browser, R.string.settings_full_links, R.string.settings_links_in_app)
+        expect(SettingsPage.Messages, R.string.settings_haptics, R.string.settings_name_tap)
+        val mobileData = SEARCH_INDEX.single { it.title == R.string.settings_mobile_data }
+        assertEquals(SearchPlace(SettingsPage.Storage, R.string.settings_group_mobile_data), mobileData.place)
+        val exif = SEARCH_INDEX.single { it.title == R.string.settings_remove_picture_info }
+        assertEquals(SearchPlace(SettingsPage.Media, R.string.settings_group_send_pictures), exif.place)
+    }
+
+    @Test
+    fun mentionPrefixFollowsTheInputAndNameSuggestions() {
+        val prefix = SEARCH_INDEX.single { it.title == R.string.settings_mention_with_at }
+        fun target(readOnly: Boolean, suggestions: Boolean) =
+            prefix.openAt(Settings(readOnly = readOnly, userSuggestions = suggestions), dark = false).key
+
+        assertEquals(R.string.settings_read_only, target(readOnly = true, suggestions = false))
+        assertEquals(R.string.settings_user_suggestions, target(readOnly = false, suggestions = false))
+        assertEquals(prefix.title, target(readOnly = false, suggestions = true))
+    }
+
+    @Test
+    fun providersComeBeforeLinkPreviewsForTheSameName() {
+        fun title(id: Int) = when (id) {
+            R.string.settings_provider_seventv, R.string.post_site_seventv -> "7TV"
+            R.string.settings_provider_twitch, R.string.post_site_twitch -> "Twitch"
+            else -> "Other"
+        }
+        assertEquals(SettingsSubPage.ProviderSevenTv, searchSettings("7TV", ::title).first().entry.place.subPage)
+        assertEquals(SettingsSubPage.ProviderTwitch, searchSettings("Twitch", ::title).first().entry.place.subPage)
+    }
+
+    @Test
+    fun chatAboveLinksPointsToTheFirstVisibleSwitch() {
+        val chat = SEARCH_INDEX.single { it.title == R.string.settings_chat_above_links }
+        fun target(inApp: Boolean, fullScreen: Boolean) =
+            chat.openAt(Settings(linksInApp = inApp, linksFullScreen = fullScreen), dark = false).key
+
+        assertEquals(R.string.settings_links_in_app, target(inApp = false, fullScreen = true))
+        assertEquals(R.string.settings_links_in_app, target(inApp = false, fullScreen = false))
+        assertEquals(R.string.settings_links_full_screen, target(inApp = true, fullScreen = true))
+        assertEquals(chat.title, target(inApp = true, fullScreen = false))
+    }
+
+    @Test
+    fun unavailablePagesLeadToTheirSwitchOnTheParentPage() {
+        val bots = SEARCH_INDEX.single { it.title == R.string.settings_bot_commands }
+        val live = SEARCH_INDEX.single { it.title == R.string.settings_live_channels }
+        assertEquals(SettingsSubPage.BotCommands, bots.openAt(Settings(readOnly = false), dark = false).subPage)
+        assertEquals(SearchTarget(R.string.settings_read_only, null), bots.openAt(Settings(readOnly = true), dark = false))
+        assertEquals(SettingsSubPage.LiveChannels, live.openAt(Settings(liveNotifications = true), dark = false).subPage)
+        assertEquals(
+            SearchTarget(R.string.settings_live_notifications, null),
+            live.openAt(Settings(liveNotifications = false), dark = false),
+        )
     }
 
     private companion object {

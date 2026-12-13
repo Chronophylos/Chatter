@@ -1,0 +1,1 @@
+patch: Open settings directly from search and find your account at the top right of Settings

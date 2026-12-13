@@ -63,7 +63,7 @@ import me.lesh.chatter.upload.PresetUploader
 import me.lesh.chatter.upload.UploadAnswer
 import me.lesh.chatter.upload.UploadTarget
 
-/** The rows under "Sending pictures" on the Links & images page. */
+/** Upload destination, privacy and recent pictures. */
 internal fun GroupScope.sendingPictures(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
     item(R.string.settings_uploader) {
         val setup by vm.uploaderSetup.collectAsStateWithLifecycle()
@@ -92,6 +92,9 @@ internal fun GroupScope.sendingPictures(settings: Settings, vm: MainViewModel, o
             colors = transparentItem(),
             modifier = Modifier.tileClickable { open(SettingsSubPage.RecentUploads) },
         )
+    }
+    item(R.string.settings_remove_picture_info) {
+        SwitchItem(R.string.settings_remove_picture_info, settings.removePictureInfo, vm::setRemovePictureInfo, R.string.settings_remove_picture_info_hint)
     }
 }
 
@@ -173,11 +176,6 @@ internal fun ImageUploaderPage(settings: Settings, vm: MainViewModel) {
         Icon(Icons.Default.Add, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(stringResource(R.string.uploader_add))
-    }
-    SettingsGroup {
-        item(R.string.settings_remove_picture_info) {
-            SwitchItem(R.string.settings_remove_picture_info, settings.removePictureInfo, vm::setRemovePictureInfo, R.string.settings_remove_picture_info_hint)
-        }
     }
 
     aboutPreset?.let { preset ->

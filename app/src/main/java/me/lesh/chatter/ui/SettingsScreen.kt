@@ -14,7 +14,7 @@ import me.lesh.chatter.ui.settings.PageEntrance
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.CircleShape
@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,14 +43,12 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -86,12 +87,11 @@ import me.lesh.chatter.ui.pill.showPill
 import me.lesh.chatter.R
 import me.lesh.chatter.chat.PostSite
 import me.lesh.chatter.debug.AppLog
-import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.stats.Stats
 import me.lesh.chatter.ui.changelog.ChangelogPage
 import me.lesh.chatter.ui.settings.AboutPage
 import me.lesh.chatter.ui.settings.AccountPage
-import me.lesh.chatter.ui.settings.AccountSummaryCard
+import me.lesh.chatter.ui.settings.AccountAction
 import me.lesh.chatter.ui.settings.AppIconsPage
 import me.lesh.chatter.ui.settings.AppearancePage
 import me.lesh.chatter.ui.settings.BackupPage
@@ -112,6 +112,7 @@ import me.lesh.chatter.ui.settings.FiltersPage
 import me.lesh.chatter.ui.settings.ImageHostsPage
 import me.lesh.chatter.ui.settings.KeywordsPage
 import me.lesh.chatter.ui.settings.LiveChannelsPage
+import me.lesh.chatter.ui.settings.MentionChannelsPage
 import me.lesh.chatter.ui.settings.LogScreen
 import me.lesh.chatter.ui.settings.LocalSettingsTarget
 import me.lesh.chatter.ui.settings.ImageUploaderPage
@@ -119,6 +120,7 @@ import me.lesh.chatter.ui.settings.RecentUploadsPage
 import me.lesh.chatter.ui.settings.MediaPage
 import me.lesh.chatter.ui.settings.MessagesPage
 import me.lesh.chatter.ui.settings.NotificationsPage
+import me.lesh.chatter.ui.settings.notificationStatus
 import me.lesh.chatter.ui.settings.Provider
 import me.lesh.chatter.ui.settings.ProviderPage
 import me.lesh.chatter.ui.settings.PostSitePage
@@ -127,13 +129,13 @@ import me.lesh.chatter.ui.settings.SpecialMessagesPage
 import me.lesh.chatter.ui.settings.RuleEditorPage
 import me.lesh.chatter.ui.settings.RulesPage
 import me.lesh.chatter.ui.settings.SettingsGroup
+import me.lesh.chatter.ui.settings.NavChevron
 import me.lesh.chatter.ui.settings.rememberNewCategories
 import me.lesh.chatter.ui.settings.StatsPage
 import me.lesh.chatter.ui.settings.StoragePage
 import me.lesh.chatter.ui.settings.SupportPage
 import me.lesh.chatter.ui.settings.TypingPage
 import me.lesh.chatter.ui.settings.tileClickable
-import me.lesh.chatter.ui.settings.transparentItem
 import me.lesh.chatter.ui.theme.isAppInDarkTheme
 import me.lesh.chatter.ui.update.UpdateCard
 import me.lesh.chatter.ui.update.UpdatePage
@@ -141,18 +143,19 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import me.lesh.chatter.util.shownVersion
 
-/** The headed groups the categories are listed in on the settings home. */
-internal enum class SettingsSection(val title: Int) {
-    Chat(R.string.settings_chat),
-    Channels(R.string.settings_section_channels),
+/** Sections only group the list visually. Every row leads straight to its page. */
+internal enum class SettingsSection(val title: Int? = null) {
+    Chat,
+    Channels,
+    Links(R.string.settings_section_links),
     Data(R.string.settings_section_data),
     App(R.string.app_name),
+    ;
+
+    val pages by lazy { SettingsPage.entries.filter { it.section == this && it.inThisBuild } }
 }
 
-/**
- * Top level of the settings: categories that open a page, like Android's settings app. A category
- * without a [section] is reached another way.
- */
+/** The account opens from the toolbar and is the only page without a section. */
 internal enum class SettingsPage(
     val title: Int,
     val summary: Int,
@@ -164,25 +167,25 @@ internal enum class SettingsPage(
 ) {
     Appearance(R.string.settings_appearance, R.string.settings_appearance_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_palette) }, CategoryHue.Pink),
     Messages(R.string.settings_messages, R.string.settings_messages_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_chat) }, CategoryHue.Blue),
-    Media(R.string.settings_media, R.string.settings_media_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_image) }, CategoryHue.Green),
-    Posts(R.string.settings_posts, R.string.settings_posts_summary, SettingsSection.Chat, { Icons.Default.Share }, CategoryHue.Sky),
-    Browser(R.string.settings_browser, R.string.settings_browser_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_language) }, CategoryHue.Indigo, released = LocalDate.of(2026, 11, 23)),
     Typing(R.string.settings_typing, R.string.settings_typing_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_keyboard) }, CategoryHue.Orange),
     Emotes(R.string.settings_emotes, R.string.settings_emotes_summary, SettingsSection.Chat, { Icons.Default.Face }, CategoryHue.Amber),
-    Filters(R.string.settings_filters, R.string.settings_filters_summary, SettingsSection.Chat, { drawableIcon(R.drawable.ic_filter_list) }, CategoryHue.Purple),
-    Channels(R.string.settings_channels, R.string.settings_channels_summary, SettingsSection.Channels, { Icons.Default.Person }, CategoryHue.Teal),
+    Filters(R.string.settings_filters, R.string.settings_filters_summary, SettingsSection.Channels, { drawableIcon(R.drawable.ic_filter_list) }, CategoryHue.Purple),
+    Channels(R.string.settings_channels, R.string.settings_channels_summary, SettingsSection.Channels, { drawableIcon(R.drawable.ic_channel) }, CategoryHue.Teal),
     Notifications(R.string.settings_notifications, R.string.settings_notifications_summary, SettingsSection.Channels, { Icons.Default.Notifications }, CategoryHue.Red),
-    Stats(R.string.settings_stats, R.string.settings_stats_summary, SettingsSection.Data, { drawableIcon(R.drawable.ic_bar_chart) }, CategoryHue.Indigo),
+    Media(R.string.settings_media, R.string.settings_media_summary, SettingsSection.Links, { drawableIcon(R.drawable.ic_image) }, CategoryHue.Green),
+    Posts(R.string.settings_posts, R.string.settings_posts_summary, SettingsSection.Links, { Icons.Default.Share }, CategoryHue.Sky),
+    Browser(R.string.settings_browser, R.string.settings_browser_summary, SettingsSection.Links, { drawableIcon(R.drawable.ic_language) }, CategoryHue.Indigo, released = LocalDate.of(2026, 11, 23)),
     Storage(R.string.settings_storage, R.string.settings_storage_summary, SettingsSection.Data, { drawableIcon(R.drawable.ic_storage) }, CategoryHue.Gray),
     Backup(R.string.settings_group_backup, R.string.settings_backup_summary, SettingsSection.Data, { drawableIcon(R.drawable.ic_backup) }, CategoryHue.Sky),
-    /** Only in the build people install themselves; see SPONSOR_LINK in build.gradle.kts. */
+    Stats(R.string.settings_stats, R.string.settings_stats_summary, SettingsSection.Data, { drawableIcon(R.drawable.ic_bar_chart) }, CategoryHue.Indigo),
+    About(R.string.settings_about, R.string.settings_about_summary, SettingsSection.App, { Icons.Default.Info }, CategoryHue.Gray),
     /** What is new and not finished; marked as beta wherever it shows. */
     Beta(R.string.settings_beta, R.string.settings_beta_summary, SettingsSection.App, { drawableIcon(R.drawable.ic_science) }, CategoryHue.Lime),
+    /** Only in builds with sponsoring enabled. */
     Support(R.string.settings_support, R.string.settings_support_summary, SettingsSection.App, { Icons.Default.Favorite }, CategoryHue.Pink),
-    About(R.string.settings_about, R.string.settings_about_summary, SettingsSection.App, { Icons.Default.Info }, CategoryHue.Gray),
     /** Only in debug builds. */
     Developer(R.string.settings_developer, R.string.settings_developer_summary, SettingsSection.App, { Icons.Default.Build }, CategoryHue.Gray),
-    /** Opened from the profile card above the sections. */
+    /** Opened from the toolbar. */
     Account(R.string.settings_account, R.string.settings_account_summary, null, { Icons.Default.AccountCircle }),
     ;
 
@@ -191,8 +194,6 @@ internal enum class SettingsPage(
         Developer -> BuildConfig.DEBUG
         else -> true
     }
-
-    fun shown(settings: Settings): Boolean = inThisBuild
 }
 
 @Composable
@@ -221,6 +222,7 @@ internal enum class SettingsSubPage(val title: Int) {
     SpecialMessages(R.string.settings_special_messages),
     BotCommands(R.string.settings_bot_commands),
     AppIcons(R.string.settings_app_icon),
+    MentionChannels(R.string.settings_mention_channels),
     LiveChannels(R.string.settings_live_channels),
     Rules(R.string.settings_rules),
     Changelog(R.string.settings_changelog),
@@ -266,6 +268,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var rule by rememberSaveable { mutableStateOf<String?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    // A direct hit on a sub-page skips its parent on the way back, too.
+    var searchSubPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
     // The setting a search result opened, highlighted until the page is left.
     var target by rememberSaveable { mutableStateOf<Int?>(null) }
     // Twitch's login page over the settings, while adding an account or logging in again.
@@ -289,6 +293,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     LaunchedEffect(requestedLogin) {
         if (!requestedLogin) return@LaunchedEffect
         searching = false
+        searchSubPage = null
         rule = null
         subPage = null
         page = SettingsPage.Account
@@ -301,6 +306,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     LaunchedEffect(devLink) {
         val link = devLink as? DevLink.Settings ?: return@LaunchedEffect
         searching = false
+        searchSubPage = null
         rule = null
         target = null
         openedFor = null
@@ -317,8 +323,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 openedFor = null
                 onBack()
             }
-            subPage != null -> subPage = null
+            subPage != null && subPage != searchSubPage -> subPage = null
             page != null -> {
+                subPage = null
+                searchSubPage = null
                 page = null
                 target = null
             }
@@ -337,7 +345,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     // Not context.resources, which does not follow a language change.
     val resources = LocalResources.current
-    // The card on top shows what is stored right away; this only updates it now and then.
+    // The toolbar shows the stored profile until Twitch refreshes it.
     LaunchedEffect(Unit) { vm.refreshAccounts() }
     // The channel page can remove channels and offers undo like the chat does.
     val snackbar = remember { SnackbarHostState() }
@@ -380,6 +388,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     // One step up. From the category list, leaving the settings is animated by the parent screen.
     val backTo = when {
         rule != null -> place.copy(rule = null)
+        subPage != null && subPage == searchSubPage -> place.copy(page = null, subPage = null)
         subPage != null -> place.copy(subPage = null)
         page != null -> place.copy(page = null)
         searching -> place.copy(searching = false)
@@ -399,7 +408,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     SharedTransitionLayout {
     rememberPredictiveTransition(place, backTo, onBack = goBack, label = "settings-page").AnimatedContent(
         transitionSpec = {
-            // The search opens in place: its field grows into the bar while the rest fades.
+            // The search field grows into the bar while the rest fades.
             if (targetState.isHomeOrSearch && initialState.isHomeOrSearch) {
                 fadeIn(tween(durationMillis = 220, delayMillis = 60)) togetherWith fadeOut(tween(durationMillis = 120))
             } else {
@@ -445,29 +454,33 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 onQuery = { query = it },
                 onOpen = { entry ->
                     page = entry.page
-                    target = entry.openAt(settings, dark)
+                    val destination = entry.openAt(settings, dark)
+                    searchSubPage = destination.subPage
+                    subPage = searchSubPage
+                    target = destination.key
                 },
                 onBack = goBack,
             )
             return@AnimatedContent
         }
-        // The about page shows its own icon and name, so no title bar heading.
-        val title = when {
-            currentSub != null -> currentSub.title
-            current == SettingsPage.About -> null
-            else -> current?.title ?: R.string.settings
-        }
-        // The search field scrolls away with the home; the collapsed bar then offers it as an icon.
-        val onSearch = if (current == null && currentSub == null) ({ searching = true }) else null
+        // The about page shows the wordmark instead of a heading.
+        val title = currentSub?.title ?: if (current == SettingsPage.About) null else current?.title ?: R.string.settings
+        val home = current == null && currentSub == null
         pageStates.SaveableStateProvider(shownPlace.key) {
         SettingsPageScaffold(
             title = title,
             onBack = goBack,
-            onSearch = onSearch,
+            homeSearch = if (home) ({
+                SearchField(searchBar) {
+                    query = ""
+                    searching = true
+                }
+            }) else null,
+            actions = { AccountAction(auth, vm.imageLoader) { page = SettingsPage.Account } },
             snackbar = snackbar,
-            enterInOrder = opening[0] && current == null && currentSub == null,
+            enterInOrder = opening[0] && home,
         ) {
-          CompositionLocalProvider(LocalSettingsTarget provides target.takeIf { currentSub == null }) {
+          CompositionLocalProvider(LocalSettingsTarget provides target.takeIf { currentSub == searchSubPage }) {
             when (currentSub) {
                 SettingsSubPage.BlockedUsers -> BlockedUsersPage(vm)
                 SettingsSubPage.MentionKeywords -> KeywordsPage(
@@ -504,6 +517,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 SettingsSubPage.SpecialMessages -> SpecialMessagesPage(settings, vm)
                 SettingsSubPage.BotCommands -> BotCommandsPage(settings, vm)
                 SettingsSubPage.AppIcons -> AppIconsPage(settings, vm)
+                SettingsSubPage.MentionChannels -> MentionChannelsPage(vm)
                 SettingsSubPage.LiveChannels -> LiveChannelsPage(vm)
                 SettingsSubPage.Rules -> RulesPage(vm) { rule = it?.id ?: NEW_RULE }
                 SettingsSubPage.Credits -> CreditsPage()
@@ -519,8 +533,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 SettingsSubPage.Update -> update?.let { UpdatePage(it) }
                 null -> when (current) {
                     null -> {
-                        EnterInOrder { SearchField(searchBar) { searching = true } }
-                        EnterInOrder { AccountSummaryCard(auth, vm.imageLoader) { page = SettingsPage.Account } }
+                        // A pending update or a seasonal recap should still be visible on entry.
                         recap?.takeIf { !it.hidden }?.let { shown ->
                             EnterInOrder {
                                 RecapFeatureCard(shown.year, onOpen = { vm.openRecap(shown.year) }, onHide = {
@@ -536,7 +549,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                             }
                         }
                         update?.let { EnterInOrder { UpdateCard(it, shownVersion) { subPage = SettingsSubPage.Update } } }
-                        Home(settings, newCategories) { page = it }
+                        SettingsHomeList(settings.colorfulCategories, newCategories, notificationStatus(vm).warning) { page = it }
                     }
                     SettingsPage.Appearance -> AppearancePage(settings, vm) { subPage = it }
                     SettingsPage.Messages -> MessagesPage(settings, vm) { subPage = it }
@@ -574,13 +587,13 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 /** Shared between the search field on the home and the bar of the search page. */
 private const val SEARCH_BAR = "settings-search-bar"
 
-/** One settings page with a collapsing large title bar and scrolling content. */
+/** The home keeps search and account in reach. Detail pages have a collapsing title. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsPageScaffold(
+internal fun SettingsPageScaffold(
     title: Int?,
     onBack: () -> Unit,
-    onSearch: (() -> Unit)? = null,
+    homeSearch: (@Composable () -> Unit)? = null,
     actions: @Composable () -> Unit = {},
     snackbar: SnackbarHostState? = null,
     enterInOrder: Boolean = false,
@@ -591,29 +604,30 @@ private fun SettingsPageScaffold(
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
     }
     Scaffold(
-        // Only the large bar collapses. On a page without one (about) the connection would swallow
-        // every scroll.
-        modifier = if (title != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
+        // Only the large bar collapses. The fixed bars must not consume scroll events.
+        modifier = if (title != null && homeSearch == null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection) else Modifier,
         containerColor = MaterialTheme.colorScheme.surface,
         // With the keyboard, so a page's text field (the badge search) is not covered by it.
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { snackbar?.let { MessagePillHost(it) } },
         topBar = {
-            // Without a heading the large bar would be empty space, so a plain bar is used.
             if (title == null) {
                 TopAppBar(title = {}, navigationIcon = back)
+            } else if (homeSearch != null) {
+                Column {
+                    TopAppBar(
+                        title = { Text(stringResource(title)) },
+                        navigationIcon = back,
+                        actions = { actions() },
+                    )
+                    Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+                        homeSearch()
+                    }
+                }
             } else {
                 LargeTopAppBar(
                     title = { Text(stringResource(title)) },
                     navigationIcon = back,
-                    actions = {
-                        if (onSearch != null) {
-                            AnimatedVisibility(scrollBehavior.state.collapsedFraction > 0.9f, enter = fadeIn(), exit = fadeOut()) {
-                                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, stringResource(R.string.settings_search)) }
-                            }
-                        }
-                        actions()
-                    },
                     scrollBehavior = scrollBehavior,
                 )
             }
@@ -625,7 +639,7 @@ private fun SettingsPageScaffold(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (homeSearch != null) 14.dp else 24.dp),
         ) {
             CompositionLocalProvider(LocalPageEntrance provides remember { PageEntrance(enterInOrder) }) { content() }
             Spacer(Modifier.height(16.dp))
@@ -635,12 +649,12 @@ private fun SettingsPageScaffold(
 
 /** Opens the search; a field rather than an icon, so it is the first thing seen on the home. */
 @Composable
-private fun SearchField(modifier: Modifier, onClick: () -> Unit) {
+internal fun SearchField(modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.fillMaxWidth().height(56.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).then(modifier).fillMaxWidth().heightIn(min = 52.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp)) {
             Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -654,28 +668,48 @@ private fun SearchField(modifier: Modifier, onClick: () -> Unit) {
     }
 }
 
-/** The categories, in their sections. */
 @Composable
-private fun Home(settings: Settings, newCategories: Set<SettingsPage>, open: (SettingsPage) -> Unit) {
-    val colorful = settings.colorfulCategories
-    val pages = SettingsPage.entries.filter { it.shown(settings) }
+internal fun SettingsHomeList(
+    colorful: Boolean,
+    newCategories: Set<SettingsPage>,
+    notificationWarning: Int?,
+    open: (SettingsPage) -> Unit,
+) {
     SettingsSection.entries.forEach { section ->
         SettingsGroup(section.title) {
-            pages.filter { it.section == section }.forEach { p ->
-                item {
-                    ListItem(
-                        headlineContent = {
-                            val name = stringResource(p.title)
-                            if (p in newCategories) BadgedTitle(name, FontWeight.Medium) { NewBadge() }
-                            else Text(name, fontWeight = FontWeight.Medium)
-                        },
-                        supportingContent = { Text(stringResource(p.summary)) },
-                        leadingContent = { CategoryIcon(p.icon(), p.hue.takeIf { colorful }) },
-                        colors = transparentItem(),
-                        modifier = Modifier.tileClickable { open(p) },
-                    )
-                }
+            section.pages.forEach { page ->
+                val warning = if (page == SettingsPage.Notifications) notificationWarning else null
+                item(page.title) { HomeRow(page, colorful, page in newCategories, warning, open) }
             }
         }
     }
+}
+
+@Composable
+private fun HomeRow(page: SettingsPage, colorful: Boolean, isNew: Boolean, warning: Int?, open: (SettingsPage) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().tileClickable { open(page) }
+            .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsPageIcon(page, colorful)
+        Column(Modifier.weight(1f)) {
+            val name = stringResource(page.title)
+            if (isNew) BadgedTitle(name, FontWeight.Medium) { NewBadge() }
+            else Text(name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            Text(
+                stringResource(warning ?: page.summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (warning != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        NavChevron()
+    }
+}
+
+@Composable
+internal fun SettingsPageIcon(page: SettingsPage, colorful: Boolean) {
+    if (colorful) CategoryIcon(page.icon(), page.hue)
+    else Icon(page.icon(), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
 }

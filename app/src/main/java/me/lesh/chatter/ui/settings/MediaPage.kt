@@ -33,10 +33,10 @@ import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 
-/** Linked images and GIFs in the chat, how links are written, and where pictures sent go. */
+/** Images and GIFs in chat, and where uploaded pictures go. */
 @Composable
 internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    SettingsGroup(note = R.string.settings_media_note) {
+    SettingsGroup(R.string.settings_group_show_pictures, note = R.string.settings_media_note) {
         item(R.string.settings_inline_images) {
             SwitchItem(R.string.settings_inline_images, settings.inlineImages, vm::setInlineImages)
         }
@@ -61,7 +61,6 @@ internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSub
         item(R.string.settings_show_gifs) {
             SwitchItem(R.string.settings_show_gifs, settings.showGifs, vm::setShowGifs, R.string.settings_show_gifs_hint)
         }
-        item(R.string.settings_full_links) { SwitchItem(R.string.settings_full_links, settings.fullLinks, vm::setFullLinks, R.string.settings_full_links_hint) }
     }
     SettingsGroup(R.string.settings_group_send_pictures) { sendingPictures(settings, vm, open) }
 }

@@ -5,7 +5,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import me.lesh.chatter.R
+import me.lesh.chatter.auth.AuthState
 import me.lesh.chatter.badges.Badge
 import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.emotes.EmoteProvider
@@ -44,27 +48,9 @@ import me.lesh.chatter.ui.chat.isWellKnownBadge
 /** Emotes and badges in one place: one entry per provider, each opening its own page, and what holds for all of them. */
 @Composable
 internal fun EmotesPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    val hiddenBadges by vm.hiddenBadges.collectAsStateWithLifecycle()
-    SettingsGroup(R.string.settings_providers) {
-        Provider.entries.forEach { provider ->
-            item(provider.title) {
-                val hidden = provider.badges?.let { badges -> hiddenBadges.count { it.provider == badges } } ?: 0
-                ListItem(
-                    headlineContent = { Text(stringResource(provider.title)) },
-                    supportingContent = {
-                        val summary = stringResource(providerSummary(provider, settings))
-                        Text(if (hidden == 0) summary else summary + " · " + pluralStringResource(R.plurals.settings_provider_badges_hidden, hidden, hidden))
-                    },
-                    leadingContent = { ProviderLogo(provider) },
-                    trailingContent = { NavChevron() },
-                    colors = transparentItem(),
-                    modifier = Modifier.tileClickable { open(providerPage(provider)) },
-                )
-            }
-        }
-    }
     SettingsGroup(R.string.settings_group_emotes) {
         item(R.string.settings_emotes_enabled) { SwitchItem(R.string.settings_emotes_enabled, settings.emotesEnabled, vm::setEmotesEnabled, R.string.settings_emotes_new_messages_hint) }
+        emoteSize(settings.emoteSize, vm::setEmoteSize)
         item(R.string.settings_animated_emotes) { SwitchItem(R.string.settings_animated_emotes, settings.animatedEmotes, vm::setAnimatedEmotes) }
         // Only relevant while they animate.
         if (settings.animatedEmotes) {
@@ -87,6 +73,32 @@ internal fun EmotesPage(settings: Settings, vm: MainViewModel, open: (SettingsSu
                 colors = transparentItem(),
                 modifier = Modifier.tileClickable { open(SettingsSubPage.HiddenEmotes) },
             )
+        }
+    }
+    val hiddenBadges by vm.hiddenBadges.collectAsStateWithLifecycle()
+    SettingsGroup(R.string.settings_providers) {
+        Provider.entries.forEach { provider ->
+            item(provider.title) {
+                val hidden = provider.badges?.let { badges -> hiddenBadges.count { it.provider == badges } } ?: 0
+                ListItem(
+                    headlineContent = { Text(stringResource(provider.title)) },
+                    supportingContent = {
+                        val summary = stringResource(providerSummary(provider, settings))
+                        val details = when (provider) {
+                            Provider.SevenTv -> stringResource(R.string.settings_seventv_options)
+                            Provider.Twitch -> stringResource(R.string.settings_badge_kinds)
+                            Provider.Ffz -> stringResource(R.string.settings_ffz_effects)
+                            else -> null
+                        }
+                        val count = if (hidden > 0) pluralStringResource(R.plurals.settings_provider_badges_hidden, hidden, hidden) else null
+                        Text(listOfNotNull(summary, details, count).joinToString(" · "))
+                    },
+                    leadingContent = { ProviderLogo(provider) },
+                    trailingContent = { NavChevron() },
+                    colors = transparentItem(),
+                    modifier = Modifier.tileClickable { open(providerPage(provider)) },
+                )
+            }
         }
     }
 }
@@ -117,7 +129,7 @@ private fun providerSummary(provider: Provider, settings: Settings): Int {
 /** One provider: whether its emotes and badges show, which of its badges do, and for 7TV what else it brings. */
 @Composable
 internal fun ProviderPage(provider: Provider, settings: Settings, vm: MainViewModel) {
-    SettingsGroup {
+    SettingsGroup(R.string.settings_group_provider_content) {
         provider.emotes?.let { emotes ->
             item(R.string.settings_provider_emotes) {
                 val hint = if (settings.emotesEnabled) R.string.settings_provider_emotes_hint else R.string.settings_provider_emotes_all_off
@@ -149,8 +161,70 @@ internal fun ProviderPage(provider: Provider, settings: Settings, vm: MainViewMo
             }
         }
     }
-    if (provider == Provider.SevenTv) SevenTvExtras(settings, vm)
+    if (provider == Provider.SevenTv) {
+        SevenTvAccountGroup(vm)
+        SevenTvExtras(settings, vm)
+    }
     provider.badges?.takeIf { it in settings.badgeProviders }?.let { IndividualBadges(vm, it, searchable = provider == Provider.Twitch) }
+}
+
+/** Signing in to edit emotes does not depend on showing link previews. */
+@Composable
+private fun SevenTvAccountGroup(vm: MainViewModel) {
+    val loggedIn by vm.sevenTv.loggedIn.collectAsStateWithLifecycle()
+    // A 7TV login belongs to a Twitch account; a guest has none to keep it for.
+    val auth by vm.authState.collectAsStateWithLifecycle()
+    if (auth !is AuthState.LoggedIn) {
+        SettingsGroup(R.string.settings_group_seventv_status) {
+            item(R.string.settings_seventv_login) {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_seventv_login)) },
+                    supportingContent = { Text(stringResource(R.string.settings_seventv_guest_hint)) },
+                    trailingContent = { NavChevron() },
+                    colors = transparentItem(),
+                    modifier = Modifier.tileClickable { vm.logInAgain() },
+                )
+            }
+        }
+        return
+    }
+    val scheme = MaterialTheme.colorScheme
+    SettingsGroup(R.string.settings_group_seventv_status) {
+        item(R.string.settings_group_seventv_status) {
+            ListItem(
+                leadingContent = {
+                    Icon(
+                        if (loggedIn) Icons.Default.CheckCircle else Icons.Outlined.Info,
+                        contentDescription = null,
+                        tint = if (loggedIn) scheme.primary else scheme.onSurfaceVariant,
+                    )
+                },
+                headlineContent = {
+                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logged_in else R.string.settings_seventv_logged_out))
+                },
+                supportingContent = {
+                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logged_in_hint else R.string.settings_seventv_logged_out_hint))
+                },
+                colors = transparentItem(),
+            )
+        }
+        item(R.string.settings_seventv_login) {
+            ListItem(
+                headlineContent = { Text(stringResource(if (loggedIn) R.string.settings_seventv_logout else R.string.settings_seventv_login)) },
+                supportingContent = {
+                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logout_hint else R.string.settings_seventv_login_hint))
+                },
+                trailingContent = {
+                    if (loggedIn) {
+                        OutlinedButton(onClick = vm.sevenTv::logout) { Text(stringResource(R.string.settings_seventv_logout_button)) }
+                    } else {
+                        Button(onClick = { vm.sevenTv.openLogin() }) { Text(stringResource(R.string.settings_seventv_login_button)) }
+                    }
+                },
+                colors = transparentItem(),
+            )
+        }
+    }
 }
 
 /** Each only while what it belongs to is on: activity and unlisted emotes to the emotes, others' paints and the user's own style to the badges. */
