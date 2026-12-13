@@ -37,32 +37,57 @@ import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 
-/** Everything that keeps something out of the chat, the Twitch block list included. */
+/** Both entry points open the same list and return to the page that opened it. */
+internal fun GroupScope.highlightedWords(settings: Settings, open: (SettingsSubPage) -> Unit) {
+    item(R.string.settings_keywords) {
+        CountedListItem(
+            title = R.string.settings_keywords,
+            summary = R.string.settings_keywords_summary,
+            count = settings.mentionKeywords.size,
+            countLabel = R.plurals.keywords_count,
+            onClick = { open(SettingsSubPage.MentionKeywords) },
+        )
+    }
+}
+
 @Composable
-internal fun FiltersPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    val blocked by vm.blockedUsers.collectAsStateWithLifecycle()
-    SettingsGroup {
+internal fun WordLists(settings: Settings, open: (SettingsSubPage) -> Unit) {
+    SettingsGroup(R.string.settings_group_words) {
+        highlightedWords(settings, open)
         item(R.string.settings_mute_keywords) {
-            KeywordListItem(
+            CountedListItem(
                 title = R.string.settings_mute_keywords,
                 summary = R.string.settings_mute_keywords_summary,
-                words = settings.muteKeywords,
+                count = settings.muteKeywords.size,
+                countLabel = R.plurals.keywords_count,
                 onClick = { open(SettingsSubPage.MuteKeywords) },
             )
         }
+    }
+}
+
+/** Word lists cover simple matches. Rules can also match a sender or a channel. */
+@Composable
+internal fun FiltersPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
+    val blocked by vm.blockedUsers.collectAsStateWithLifecycle()
+    val rules by vm.rules.collectAsStateWithLifecycle()
+    WordLists(settings, open)
+    RulesAndBlockedUsers(rules.size, blocked.size, open)
+    SettingsGroup(R.string.settings_group_mentions) {
+        item(R.string.settings_highlight_color) { HighlightColorPicker(settings.highlightColor, vm::setHighlightColor) }
+    }
+}
+
+@Composable
+internal fun RulesAndBlockedUsers(ruleCount: Int, blockedCount: Int, open: (SettingsSubPage) -> Unit) {
+    SettingsGroup(R.string.settings_group_filters) {
         item(R.string.settings_rules) {
-            val rules by vm.rules.collectAsStateWithLifecycle()
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_rules)) },
-                supportingContent = {
-                    Text(
-                        if (rules.isEmpty()) stringResource(R.string.settings_rules_summary)
-                        else pluralStringResource(R.plurals.settings_rules_count, rules.size, rules.size)
-                    )
-                },
-                trailingContent = { NavChevron() },
-                colors = transparentItem(),
-                modifier = Modifier.tileClickable { open(SettingsSubPage.Rules) },
+            CountedListItem(
+                title = R.string.settings_rules,
+                summary = R.string.settings_rules_summary,
+                count = ruleCount,
+                countLabel = R.plurals.settings_rules_count,
+                onClick = { open(SettingsSubPage.Rules) },
             )
         }
         item(R.string.settings_blocked_users) {
@@ -70,8 +95,8 @@ internal fun FiltersPage(settings: Settings, vm: MainViewModel, open: (SettingsS
                 headlineContent = { Text(stringResource(R.string.settings_blocked_users)) },
                 supportingContent = {
                     Text(
-                        if (blocked.isEmpty()) stringResource(R.string.settings_blocked_none)
-                        else pluralStringResource(R.plurals.settings_blocked_count, blocked.size, blocked.size)
+                        if (blockedCount == 0) stringResource(R.string.settings_blocked_none)
+                        else pluralStringResource(R.plurals.settings_blocked_count, blockedCount, blockedCount)
                     )
                 },
                 trailingContent = { NavChevron() },

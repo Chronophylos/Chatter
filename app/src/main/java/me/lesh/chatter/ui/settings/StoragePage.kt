@@ -47,6 +47,8 @@ internal fun StoragePage(settings: Settings, vm: MainViewModel) {
     var clearing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { report = vm.storageReport() }
 
+    val saving by vm.saveData.collectAsStateWithLifecycle()
+    MobileDataGroup(settings.mobileData, saving, vm::setMobileData)
     StorageGroup(report, clearing) {
         clearing = true
         scope.launch {
@@ -58,12 +60,7 @@ internal fun StoragePage(settings: Settings, vm: MainViewModel) {
     DataUsedGroup(
         today = remember(stats) { stats.trafficOver(1) },
         week = remember(stats) { stats.trafficOver(Stats.KEEP_DAYS) },
-    ) {
-        item(R.string.settings_mobile_data) { MobileDataPicker(settings.mobileData, vm) }
-        item(R.string.settings_close_with_app) {
-            SwitchItem(R.string.settings_close_with_app, settings.closeWithApp, vm::setCloseWithApp, R.string.settings_close_with_app_hint)
-        }
-    }
+    )
 }
 
 /** The space Chatter takes, in total and by part. [report] is null while measuring. */
@@ -72,14 +69,6 @@ internal fun StorageGroup(report: StorageReport?, clearing: Boolean, onClear: ()
     val total = report?.total
     SettingsGroup(R.string.storage_group) {
         item { TotalRow(total, stringResource(R.string.storage_total)) }
-        item { SizeRow(R.string.storage_images, stringResource(R.string.storage_images_hint), report?.images, total) }
-        item { SizeRow(R.string.storage_emote_lists, stringResource(R.string.storage_emote_lists_hint), report?.emoteLists, total) }
-        item { SizeRow(R.string.storage_bot_commands, stringResource(R.string.storage_bot_commands_hint), report?.botCommands, total) }
-        item { SizeRow(R.string.storage_seventv_names, stringResource(R.string.storage_seventv_names_hint), report?.sevenTvNames, total) }
-        item { SizeRow(R.string.storage_saved, stringResource(R.string.storage_saved_hint), report?.otherSaved, total) }
-        item { SizeRow(R.string.storage_logs, stringResource(R.string.storage_logs_hint), report?.logs, total) }
-        item { SizeRow(R.string.storage_saved_messages, stringResource(R.string.storage_saved_messages_hint), report?.savedMessages, total) }
-        item { SizeRow(R.string.storage_app, stringResource(R.string.storage_app_hint), report?.app, total) }
         item(R.string.storage_clear_cache) {
             ListItem(
                 headlineContent = { Text(stringResource(R.string.storage_clear_cache)) },
@@ -90,12 +79,20 @@ internal fun StorageGroup(report: StorageReport?, clearing: Boolean, onClear: ()
                 colors = transparentItem(),
             )
         }
+        item { SizeRow(R.string.storage_images, stringResource(R.string.storage_images_hint), report?.images, total) }
+        item { SizeRow(R.string.storage_emote_lists, stringResource(R.string.storage_emote_lists_hint), report?.emoteLists, total) }
+        item { SizeRow(R.string.storage_bot_commands, stringResource(R.string.storage_bot_commands_hint), report?.botCommands, total) }
+        item { SizeRow(R.string.storage_seventv_names, stringResource(R.string.storage_seventv_names_hint), report?.sevenTvNames, total) }
+        item { SizeRow(R.string.storage_saved, stringResource(R.string.storage_saved_hint), report?.otherSaved, total) }
+        item { SizeRow(R.string.storage_logs, stringResource(R.string.storage_logs_hint), report?.logs, total) }
+        item { SizeRow(R.string.storage_saved_messages, stringResource(R.string.storage_saved_messages_hint), report?.savedMessages, total) }
+        item { SizeRow(R.string.storage_app, stringResource(R.string.storage_app_hint), report?.app, total) }
     }
 }
 
-/** What Chatter downloaded and sent, in total and by whether it was open; [settings] follow below. */
+/** What Chatter downloaded and sent, in total and by whether it was open. */
 @Composable
-internal fun DataUsedGroup(today: Traffic, week: Traffic, settings: GroupScope.() -> Unit) {
+internal fun DataUsedGroup(today: Traffic, week: Traffic) {
     val total = week.open + week.background
     SettingsGroup(R.string.settings_stats_group_data) {
         item { TotalRow(total, stringResource(R.string.data_last_week)) }
@@ -106,7 +103,6 @@ internal fun DataUsedGroup(today: Traffic, week: Traffic, settings: GroupScope.(
                 stringResource(R.string.data_today, fileSize(today.background)), week.background, total,
             )
         }
-        settings()
     }
 }
 
@@ -167,17 +163,20 @@ internal val MOBILE_DATA = listOf(
  * regardless of the choice here.
  */
 @Composable
-private fun MobileDataPicker(selected: MobileData, vm: MainViewModel) {
-    val saving by vm.saveData.collectAsStateWithLifecycle()
-    ChoiceItem(
-        title = R.string.settings_mobile_data,
-        value = selected,
-        options = MOBILE_DATA.map { it.first },
-        label = { choice ->
-            val name = stringResource(MOBILE_DATA.first { it.first == choice }.second)
-            if (saving && choice == MobileData.Normal) stringResource(R.string.mobile_data_saver_on, name) else name
-        },
-        onPick = vm::setMobileData,
-        hint = R.string.settings_mobile_data_hint,
-    )
+internal fun MobileDataGroup(selected: MobileData, saving: Boolean, onPick: (MobileData) -> Unit) {
+    SettingsGroup(R.string.settings_group_mobile_data) {
+        item(R.string.settings_mobile_data) {
+            ChoiceItem(
+                title = R.string.settings_mobile_data,
+                value = selected,
+                options = MOBILE_DATA.map { it.first },
+                label = { choice ->
+                    val name = stringResource(MOBILE_DATA.first { it.first == choice }.second)
+                    if (saving && choice == MobileData.Normal) stringResource(R.string.mobile_data_saver_on, name) else name
+                },
+                onPick = onPick,
+                hint = R.string.settings_mobile_data_hint,
+            )
+        }
+    }
 }

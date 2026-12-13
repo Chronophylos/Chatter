@@ -1,0 +1,1 @@
+minor: Manage highlights and filters together, choose alerts by channel and sign in to 7TV under Emotes & badges

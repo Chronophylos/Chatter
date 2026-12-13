@@ -113,6 +113,14 @@ fun ManageChannelsPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (channels.isNotEmpty()) {
+            Text(
+                stringResource(R.string.live_channels_in_list),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, bottom = 6.dp),
+            )
+        }
         channels.forEachIndexed { index, login ->
             val held = dragging == login
             // While a row is held, the others slide aside to show where it would land.

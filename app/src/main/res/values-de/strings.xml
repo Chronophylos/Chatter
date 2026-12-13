@@ -325,7 +325,7 @@
     <string name="settings_keywords_hint">Dein Nutzername wird immer hervorgehoben</string>
     <string name="save">Speichern</string>
     <string name="settings_notifications">Benachrichtigungen</string>
-    <string name="settings_notifications_hint">Ton, Vibration und mehr</string>
+    <string name="settings_notifications_hint">Ton und Vibration für Benachrichtigungen</string>
     <string name="open">Öffnen</string>
     <string name="settings_account">Konto</string>
     <string name="logout">Abmelden</string>
@@ -540,22 +540,22 @@
     </plurals>
 
     <!-- Settings pages -->
-    <string name="settings_appearance_summary">Design, Farben, Textgröße</string>
+    <string name="settings_appearance_summary">Design, Textgröße, Bildschirm</string>
     <string name="settings_emotes">Emotes &amp; Badges</string>
     <string name="settings_emotes_summary">Animationen, 7TV, BTTV, FFZ</string>
-    <string name="settings_filters">Filter</string>
-    <string name="settings_filters_summary">Wörter ausblenden, Regeln, Blockierte</string>
-    <string name="settings_notifications_summary">Erwähnungen, Stichwörter, Live-Starts</string>
+    <string name="settings_filters">Filter &amp; Hervorhebungen</string>
+    <string name="settings_filters_summary">Wörter, Regeln, Blockierte, Farbe</string>
+    <string name="settings_notifications_summary">Erwähnungen, Live-Starts, Hintergrund</string>
     <string name="settings_account_summary">Konten wechseln, abmelden</string>
     <string name="settings_messages">Nachrichten</string>
-    <string name="settings_messages_summary">Verlauf, Nutzerkarte, Bildschirm</string>
+    <string name="settings_messages_summary">Verlauf, Vibration, Nutzerkarte</string>
     <string name="settings_media">Bilder &amp; GIFs</string>
     <string name="settings_media_summary">Bildquellen, GIFs, Uploads</string>
     <string name="settings_typing">Schreiben</string>
     <string name="settings_typing_summary">Vorschläge, Eingabefeld, nur lesen</string>
     <string name="settings_backup_summary">Einstellungen, Kanäle und mehr sichern</string>
     <string name="settings_storage">Speicher &amp; Daten</string>
-    <string name="settings_storage_summary">Datenverbrauch, Cache leeren</string>
+    <string name="settings_storage_summary">Cache leeren, mobile Daten</string>
     <string name="storage_group">Auf diesem Handy</string>
     <string name="storage_total">Von Chatter belegt</string>
     <string name="storage_images">Bilder</string>
@@ -583,8 +583,8 @@
     <string name="settings_channels">Kanäle</string>
     <string name="settings_channels_summary">Reihenfolge, Namen, Tabs</string>
     <string name="reorder_channel">Zum Sortieren ziehen</string>
-    <string name="channel_notify_on">Benachrichtigungen an</string>
-    <string name="channel_notify_off">Benachrichtigungen aus</string>
+    <string name="channel_notify_on">Erwähnungen an</string>
+    <string name="channel_notify_off">Erwähnungen aus</string>
     <string name="channel_notification_settings">Ton &amp; Vibration</string>
     <string name="channel_in_title_bar">Ungelesene anzeigen</string>
     <string name="settings_channel_tabs">Kanäle als Tabs</string>
@@ -607,12 +607,12 @@
     <string name="message_deleted">Nachricht gelöscht</string>
     <string name="message_deleted_by">Nachricht gelöscht von %1$s</string>
     <string name="message_deleted_by_note">(gelöscht von %1$s)</string>
-    <string name="settings_user_card_attachments">Medien anzeigen</string>
+    <string name="settings_user_card_attachments">Medien in Nachrichten</string>
     <string name="settings_user_card_attachments_hint">Bilder, GIFs und Linkvorschauen in den letzten Nachrichten</string>
     <string name="settings_links_in_app">Links in Chatter öffnen</string>
     <string name="settings_links_in_app_hint">Dein Browser öffnet sich über dem Chat</string>
     <string name="settings_browser">Browser</string>
-    <string name="settings_browser_summary">Links öffnen, Vollbild, Apps</string>
+    <string name="settings_browser_summary">Links anzeigen und öffnen</string>
     <string name="settings_links_full_screen">Links im Vollbild öffnen</string>
     <string name="settings_links_full_screen_hint">Sonst in einem Fenster über dem Chat</string>
     <string name="settings_chat_above_links">Chat nach oben schieben</string>
@@ -627,8 +627,9 @@
     <string name="settings_posts_in_their_app_hint">Für Links zu X, Bluesky, YouTube und Twitch</string>
     <string name="settings_full_links">Links vollständig anzeigen</string>
     <string name="settings_full_links_hint">Sonst werden lange Links gekürzt</string>
-    <string name="settings_media_note">Verlinkte Bilder, GIFs und Linkvorschauen sind im Akkusparmodus aus</string>
-    <string name="settings_mobile_data">Bei mobiler Datenverbindung</string>
+    <string name="settings_media_note">Im Akkusparmodus werden verlinkte Bilder und GIFs nicht geladen</string>
+    <string name="settings_group_mobile_data">Mobile Daten</string>
+    <string name="settings_mobile_data">Bilder, Emotes &amp; Vorschauen</string>
     <string name="settings_mobile_data_hint">„Daten sparen“ schaltet verlinkte Bilder, Linkvorschauen und Animationen aus und lädt Emotes in geringerer Qualität. Nachrichten und Erwähnungen kommen weiter an.</string>
     <string name="settings_close_with_app">Beim Wegwischen beenden</string>
     <string name="settings_close_with_app_hint">Wenn du Chatter aus den letzten Apps wischst, kommen bis zum Öffnen keine Nachrichten und Erwähnungen an</string>
@@ -738,7 +739,7 @@
     <string name="settings_post_site_twitch">Kanäle, Clips und Videos von Twitch anzeigen</string>
     <string name="settings_post_site_twitch_hint">Zeigt Links zu Twitch-Kanälen, Clips und Videos als Karte. Nur solange du angemeldet bist.</string>
     <string name="settings_post_site_seventv">Emotes von 7TV anzeigen</string>
-    <string name="settings_post_site_seventv_hint">Zeigt Links zu 7TV-Emotes als Karte. Wenn du die Emotes eines Kanals bearbeitest, fügst du eins dort mit einem Tipp hinzu.</string>
+    <string name="settings_post_site_seventv_hint">Zeigt Links zu 7TV-Emotes als Karten. Zum Hinzufügen meldest du dich unter Emotes &amp; Badges › 7TV an.</string>
     <string name="post_emote">7TV-Emote</string>
     <string name="post_emote_by">von %1$s</string>
     <string name="post_emote_add">%1$s zu diesem Kanal hinzufügen</string>
@@ -760,7 +761,7 @@
     <string name="seventv_login_text">Um die Emotes eines Kanals zu ändern, meldest du dich einmal mit deinem Twitch-Konto bei 7TV an. Die Anmeldung bleibt auf diesem Handy.</string>
     <string name="seventv_login_confirm">Anmelden</string>
     <string name="seventv_login_close">Schließen</string>
-    <string name="settings_group_seventv_status">Status</string>
+    <string name="settings_group_seventv_status">7TV-Konto</string>
     <string name="settings_seventv_logged_in">Bei 7TV angemeldet</string>
     <string name="settings_seventv_logged_in_hint">Du kannst Emotes in Kanälen hinzufügen, deren Emotes du bearbeitest</string>
     <string name="settings_seventv_logged_out">Nicht bei 7TV angemeldet</string>
@@ -821,7 +822,7 @@
     <string name="settings_bot_example">z. B. %1$s</string>
     <string name="settings_bot_commands_on">%1$d von %2$d an</string>
     <string name="settings_mention_with_at">Vorgeschlagene Namen mit @ einfügen</string>
-    <string name="settings_group_input">Eingabefeld</string>
+    <string name="settings_group_input">Eingabefeld ausprobieren</string>
     <string name="settings_group_sending">Senden</string>
     <string name="settings_build_stripe">Build-Streifen</string>
     <string name="settings_build_stripe_hint">Links im Eingabefeld, im Stil des App-Icons</string>
@@ -830,8 +831,24 @@
         <item>Wie heißt der Song?</item>
         <item>Pog</item>
     </string-array>
-    <string name="settings_group_colors">Farben</string>
-    <string name="settings_group_in_chat">Im Chat</string>
+    <string name="settings_group_names">Namen &amp; Zeitstempel</string>
+    <string name="settings_group_words">Wortlisten</string>
+    <string name="settings_group_filters">Regeln &amp; Blockierte</string>
+    <string name="settings_group_background">Android &amp; Hintergrund</string>
+    <string name="settings_group_open_links">Links öffnen</string>
+    <string name="settings_group_link_text">Links im Chat</string>
+    <string name="settings_group_show_pictures">Bilder im Chat</string>
+    <string name="settings_group_updates">Updates</string>
+    <string name="settings_mention_channels">Erwähnungen pro Kanal</string>
+    <string name="settings_mention_sound_hint">Über das Zahnrad stellst du Ton und Vibration für jeden Kanal ein.</string>
+    <string name="settings_channel_sound">Ton und Vibration für %1$s</string>
+    <string name="settings_mention_channels_hint">Wähle die Kanäle und passe Ton und Vibration an</string>
+    <string name="settings_seventv_guest_hint">Melde dich zuerst bei Twitch an, um dein 7TV-Konto zu verbinden</string>
+    <string name="settings_group_provider_content">Im Chat anzeigen</string>
+    <string name="settings_seventv_options">Konto, Paints, Aktivität</string>
+    <string name="settings_previews_note">Im Akkusparmodus sind Linkvorschauen aus</string>
+    <string name="settings_group_colors">Design &amp; App-Icon</string>
+    <string name="settings_group_in_chat">Nachrichten anzeigen</string>
     <string name="settings_group_screen">Bildschirm</string>
     <string name="settings_message_tap">Tippen auf eine Nachricht</string>
     <string name="settings_name_tap">Tippen auf einen Namen</string>
@@ -945,7 +962,7 @@
     <string name="role_vip">VIP</string>
     <string name="shared_chat">Geteilter Chat</string>
     <string name="shared_chat_with">Geteilter Chat mit %1$s</string>
-    <string name="settings_group_text">Chat</string>
+    <string name="settings_group_text">Text &amp; Abstände</string>
     <string name="settings_text_size_sample">Hallo Chat, so groß werden Nachrichten angezeigt.</string>
     <string name="settings_preview_emote">Das war knapp</string>
     <string name="settings_preview_long">Längere Nachrichten werden umgebrochen. So siehst du den Abstand zwischen den Zeilen.</string>
@@ -1226,7 +1243,7 @@
     <string name="badge_hide">Diese Art Badge ausblenden</string>
     <string name="badge_show">Diese Art Badge wieder zeigen</string>
     <string name="badge_hide_title">Diese Art Badge ausblenden?</string>
-    <string name="badge_hide_text">Badges „%1$s“ fallen in allen Kanälen weg. Unter Einstellungen → Emotes kannst du sie wieder zeigen.</string>
+    <string name="badge_hide_text">Blendet „%1$s“ in allen Kanälen aus. Unter Einstellungen → Emotes &amp; Badges kannst du das Badge beim Anbieter wieder einblenden.</string>
     <string name="badge_hide_confirm">Ausblenden</string>
     <string name="badge_kind_subscriber">Abonnent</string>
     <string name="badge_kind_founder">Gründer</string>
@@ -1269,9 +1286,9 @@
     <string name="jump_message_gone">Diese Nachricht ist nicht mehr im Chat</string>
 
     <!-- Erwähnungen -->
-    <string name="settings_group_controls">Bedienung</string>
+    <string name="settings_group_controls">Antippen &amp; Vibration</string>
     <string name="settings_group_user_card">Nutzerkarte</string>
-    <string name="settings_haptics">Vibration</string>
+    <string name="settings_haptics">Vibration im Chat</string>
     <string name="settings_haptics_hint">Bei Erwähnungen im offenen Chat und manchen Berührungen</string>
 
     <string name="shortcut_inbox">Postfach</string>
@@ -1293,7 +1310,7 @@
     <string name="search_also_screen">Akku, Bildschirm bleibt an, Standby</string>
     <string name="search_also_block">Sperren, blocken, entblocken</string>
     <string name="search_also_highlight">Wörter hervorheben, Stichwörter</string>
-    <string name="search_also_data">Datenvolumen, mobile Daten</string>
+    <string name="search_also_data">Datenvolumen, mobile Daten, bei mobiler Datenverbindung</string>
     <string name="search_also_media">Links &amp; Bilder</string>
     <string name="settings_search">Einstellungen durchsuchen</string>
     <string name="settings_search_clear">Suche leeren</string>
@@ -1739,10 +1756,10 @@
     <!-- Going live -->
     <string name="notif_channel_live">Live gehen</string>
     <string name="notif_live_title">%1$s ist live</string>
-    <string name="settings_group_live">Live gehen</string>
+    <string name="settings_group_live">Live-Starts</string>
     <string name="settings_live_notifications">Live-Benachrichtigungen</string>
     <string name="settings_live_notifications_hint">Wenn ein Kanal live geht, mit Titel und Kategorie</string>
-    <string name="settings_live_channels">Kanäle auswählen</string>
+    <string name="settings_live_channels">Live-Starts pro Kanal</string>
     <string name="settings_live_channels_summary">Standardmäßig deine Kanäle, andere nur, wenn du sie einschaltest</string>
     <string name="live_channels_in_list">Deine Kanäle</string>
     <string name="live_channels_followed">Andere gefolgte Kanäle</string>

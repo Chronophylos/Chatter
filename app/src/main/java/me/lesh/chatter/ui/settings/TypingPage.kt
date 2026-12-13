@@ -43,6 +43,9 @@ internal fun TypingPage(settings: Settings, vm: MainViewModel, open: (SettingsSu
         SettingsGroup(R.string.settings_group_suggestions) {
             item(R.string.settings_emote_suggestions) { SwitchItem(R.string.settings_emote_suggestions, settings.emoteSuggestions, vm::setEmoteSuggestions, R.string.settings_emote_suggestions_hint) }
             item(R.string.settings_user_suggestions) { SwitchItem(R.string.settings_user_suggestions, settings.userSuggestions, vm::setUserSuggestions) }
+            if (settings.userSuggestions) {
+                item(R.string.settings_mention_with_at) { SwitchItem(R.string.settings_mention_with_at, settings.mentionWithAt, vm::setMentionWithAt) }
+            }
             item(R.string.settings_bot_commands) {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.settings_bot_commands)) },
@@ -57,7 +60,6 @@ internal fun TypingPage(settings: Settings, vm: MainViewModel, open: (SettingsSu
                     modifier = Modifier.tileClickable { open(SettingsSubPage.BotCommands) },
                 )
             }
-            item(R.string.settings_mention_with_at) { SwitchItem(R.string.settings_mention_with_at, settings.mentionWithAt, vm::setMentionWithAt) }
         }
         SettingsGroup(R.string.settings_group_input) {
             item { Box(Modifier.padding(12.dp)) { InputPreview(settings, vm) } }

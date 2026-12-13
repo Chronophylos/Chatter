@@ -3,6 +3,10 @@ package me.lesh.chatter.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -19,6 +23,9 @@ import me.lesh.chatter.ui.SearchField
 import me.lesh.chatter.ui.SettingsPageScaffold
 import me.lesh.chatter.auth.EndedLogin
 import me.lesh.chatter.changelog.ChangelogParser
+import me.lesh.chatter.service.BatteryRestrictions
+import me.lesh.chatter.settings.MobileData
+import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.ThemeMode
 import me.lesh.chatter.stats.Traffic
 import me.lesh.chatter.storage.StorageReport
@@ -55,6 +62,43 @@ private fun MuteKeywords(dark: Boolean, words: List<String>) = Page(dark) {
 @PreviewTest @Preview(widthDp = 411)
 @Composable fun MuteKeywordsDark() = MuteKeywords(dark = true, words = listOf("spoiler", "<word>"))
 
+/** Use the real toolbar and group spacing when previewing several sections together. */
+@Composable
+private fun SettingsSubmenu(title: Int, content: @Composable () -> Unit) {
+    ChatterTheme(themeMode = ThemeMode.Dark, dynamicColor = false) {
+        SettingsPageScaffold(title = title, onBack = {}, content = content)
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 960, locale = "de")
+@Composable fun WordListsGerman() = SettingsSubmenu(R.string.settings_filters) {
+    val settings = Settings(mentionKeywords = listOf("chatter"), muteKeywords = listOf("spoiler", "leak"))
+    WordLists(settings) {}
+    RulesAndBlockedUsers(ruleCount = 3, blockedCount = 0) {}
+    SettingsGroup(R.string.settings_group_mentions) {
+        item { HighlightColorPicker(settings.highlightColor) {} }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 840, locale = "de")
+@Composable fun RestrictedBatteryGerman() = SettingsSubmenu(R.string.settings_notifications) {
+    BackgroundCard(stop = null, battery = BatteryRestrictions(restricted = true)) {}
+    MentionSettings(Settings(mentionKeywords = listOf("chatter")), open = {}, onSenderAvatars = {}, onBubbles = {})
+}
+
+@PreviewTest @Preview(widthDp = 360, locale = "de")
+@Composable fun ChannelAlertsGerman() = Page(dark = true) {
+    SettingsGroup(R.string.live_channels_in_list, hint = R.string.settings_mention_sound_hint) {
+        listOf("Beispielkanal" to true, "EinLangerKanalname" to false).forEach { (name, enabled) ->
+            item {
+                ChannelAlertSwitch(name, enabled, onChange = {}, onSoundSettings = {}) {
+                    Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(40.dp))
+                }
+            }
+        }
+    }
+}
+
 @PreviewTest @Preview(widthDp = 411)
 @Composable fun SwitchesLight() = Page(dark = false) {
     SettingsGroup(title = R.string.settings_messages) {
@@ -66,16 +110,22 @@ private fun MuteKeywords(dark: Boolean, words: List<String>) = Page(dark) {
 private const val MB = 1_000_000L
 
 private val SAMPLE_STORAGE = StorageReport(
-    images = 104 * MB, emoteLists = 1_600_000, botCommands = 91_000, sevenTvNames = 0,
+    images = 104 * MB, emoteLists = 1_600_000, botCommands = 91_000, sevenTvNames = 120_000,
     saved = 8 * MB, logs = 1_800_000, savedMessages = 623, app = 69 * MB,
 )
 
 @PreviewTest @Preview(widthDp = 411)
 @Composable fun StorageLight() = Page(dark = false) { StorageGroup(SAMPLE_STORAGE, clearing = false, onClear = {}) }
 
+@PreviewTest @Preview(widthDp = 360, heightDp = 840, locale = "de")
+@Composable fun StorageGerman() = SettingsSubmenu(R.string.settings_storage) {
+    MobileDataGroup(MobileData.Normal, saving = false) {}
+    StorageGroup(SAMPLE_STORAGE, clearing = false, onClear = {})
+}
+
 @PreviewTest @Preview(widthDp = 411)
 @Composable fun DataUsedDark() = Page(dark = true) {
-    DataUsedGroup(today = Traffic(open = 6 * MB, background = 2 * MB), week = Traffic(open = 25 * MB, background = 9 * MB)) {}
+    DataUsedGroup(today = Traffic(open = 6 * MB, background = 2 * MB), week = Traffic(open = 25 * MB, background = 9 * MB))
 }
 
 @PreviewTest @Preview(widthDp = 411)
@@ -119,7 +169,7 @@ private val SAMPLE_CHANGELOG = """
 }
 
 @Composable
-private fun SettingsHome(dark: Boolean) {
+private fun SettingsHome(dark: Boolean, notificationWarning: Int? = null) {
     ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
         val context = LocalContext.current
         SettingsPageScaffold(
@@ -128,13 +178,19 @@ private fun SettingsHome(dark: Boolean) {
             homeSearch = { SearchField(Modifier) {} },
             actions = { AccountAction(AuthState.Guest, remember { ImageLoader(context) }) {} },
         ) {
-            SettingsHomeList(colorful = false, newCategories = emptySet()) {}
+            SettingsHomeList(colorful = false, newCategories = emptySet(), notificationWarning = notificationWarning) {}
         }
     }
 }
 
 @PreviewTest @Preview(widthDp = 392, heightDp = 820, locale = "de")
 @Composable fun SettingsHomeGerman() = SettingsHome(dark = true)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 800, locale = "de")
+@Composable fun SettingsHomeBatteryWarning() = SettingsHome(
+    dark = true,
+    notificationWarning = NotificationStatus(allowed = true, battery = BatteryRestrictions(restricted = true)).warning,
+)
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 800)
 @Composable fun SettingsHomeLight() = SettingsHome(dark = false)

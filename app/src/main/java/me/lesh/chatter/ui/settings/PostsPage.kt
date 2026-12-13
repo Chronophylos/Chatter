@@ -9,13 +9,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -23,7 +19,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,8 +29,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import me.lesh.chatter.R
-import me.lesh.chatter.auth.AuthState
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.MessageBody
 import me.lesh.chatter.chat.MessageKind
@@ -60,7 +55,6 @@ import me.lesh.chatter.ui.chat.rememberChatStyle
 import me.lesh.chatter.ui.chat.siteIcon
 import me.lesh.chatter.ui.chat.siteName
 import me.lesh.chatter.ui.chat.siteTint
-import kotlin.math.roundToInt
 
 internal val POST_PICTURE_SIZES = listOf(
     PostPictureSize.Small to R.string.post_picture_small,
@@ -98,7 +92,7 @@ internal fun postSitePage(site: PostSite): SettingsSubPage = when (site) {
 /** Social media posts: one entry per site, each opening its own page, and what holds for all of them. */
 @Composable
 internal fun PostsPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    SettingsGroup {
+    SettingsGroup(note = R.string.settings_previews_note) {
         PostSite.entries.forEach { site ->
             item(siteName(site)) {
                 ListItem(
@@ -146,10 +140,7 @@ internal fun PostSitePage(site: PostSite, settings: Settings, vm: MainViewModel)
     val card = settings.postCard(site)
     val update = { change: (PostCardSettings) -> PostCardSettings -> vm.updatePostCard(site, change) }
     PostPreview(settings, vm, site = site)
-    if (site == PostSite.SevenTv) {
-        SevenTvAccountGroup(vm)
-        return
-    }
+    if (site == PostSite.SevenTv) return
     SettingsGroup(R.string.settings_group_post_parts) {
         item(R.string.settings_post_compact) {
             SwitchItem(
@@ -175,55 +166,6 @@ internal fun PostSitePage(site: PostSite, settings: Settings, vm: MainViewModel)
             else -> R.string.settings_post_counts
         }
         item(counts) { SwitchItem(counts, card.counts, { v -> update { it.copy(counts = v) } }) }
-    }
-}
-
-/**
- * The 7TV login that adding emotes from their cards needs: first whether there is one, with an
- * icon so it shows at a glance, then the button that changes it.
- */
-@Composable
-private fun SevenTvAccountGroup(vm: MainViewModel) {
-    val loggedIn by vm.sevenTv.loggedIn.collectAsStateWithLifecycle()
-    // A 7TV login belongs to a Twitch account; a guest has none to keep it for.
-    val auth by vm.authState.collectAsStateWithLifecycle()
-    if (auth !is AuthState.LoggedIn) return
-    val scheme = MaterialTheme.colorScheme
-    SettingsGroup(R.string.settings_group_seventv_status) {
-        item(R.string.settings_group_seventv_status) {
-            ListItem(
-                leadingContent = {
-                    Icon(
-                        if (loggedIn) Icons.Default.CheckCircle else Icons.Outlined.Info,
-                        contentDescription = null,
-                        tint = if (loggedIn) scheme.primary else scheme.onSurfaceVariant,
-                    )
-                },
-                headlineContent = {
-                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logged_in else R.string.settings_seventv_logged_out))
-                },
-                supportingContent = {
-                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logged_in_hint else R.string.settings_seventv_logged_out_hint))
-                },
-                colors = transparentItem(),
-            )
-        }
-        item(R.string.settings_seventv_login) {
-            ListItem(
-                headlineContent = { Text(stringResource(if (loggedIn) R.string.settings_seventv_logout else R.string.settings_seventv_login)) },
-                supportingContent = {
-                    Text(stringResource(if (loggedIn) R.string.settings_seventv_logout_hint else R.string.settings_seventv_login_hint))
-                },
-                trailingContent = {
-                    if (loggedIn) {
-                        OutlinedButton(onClick = vm.sevenTv::logout) { Text(stringResource(R.string.settings_seventv_logout_button)) }
-                    } else {
-                        Button(onClick = { vm.sevenTv.openLogin() }) { Text(stringResource(R.string.settings_seventv_login_button)) }
-                    }
-                },
-                colors = transparentItem(),
-            )
-        }
     }
 }
 

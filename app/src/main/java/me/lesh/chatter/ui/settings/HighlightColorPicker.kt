@@ -63,7 +63,7 @@ private val HIGHLIGHT_COLORS = listOf(
 private const val SWATCHES_PER_ROW = 5
 private val SWATCH_TOUCH_SIZE = 48.dp
 
-/** Presets and a custom color, shared by appearance settings and onboarding. */
+/** Presets and a custom color, shared by filters and onboarding. */
 @Composable
 internal fun HighlightColorPicker(selected: Int, onSelect: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme

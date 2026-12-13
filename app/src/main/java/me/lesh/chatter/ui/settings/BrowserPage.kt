@@ -8,7 +8,7 @@ import me.lesh.chatter.ui.MainViewModel
 /** Where tapped links open: over the chat in the user's browser, how large, and which go to apps. */
 @Composable
 internal fun BrowserPage(settings: Settings, vm: MainViewModel) {
-    SettingsGroup {
+    SettingsGroup(R.string.settings_group_open_links) {
         item(R.string.settings_links_in_app) {
             SwitchItem(R.string.settings_links_in_app, settings.linksInApp, vm::setLinksInApp, R.string.settings_links_in_app_hint)
         }
@@ -34,5 +34,8 @@ internal fun BrowserPage(settings: Settings, vm: MainViewModel) {
                 )
             }
         }
+    }
+    SettingsGroup(R.string.settings_group_link_text) {
+        item(R.string.settings_full_links) { SwitchItem(R.string.settings_full_links, settings.fullLinks, vm::setFullLinks, R.string.settings_full_links_hint) }
     }
 }
