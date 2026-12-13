@@ -141,7 +141,7 @@ private fun siteSummary(site: PostSite, settings: Settings): Int = when {
 @Composable
 internal fun PostSitePage(site: PostSite, settings: Settings, vm: MainViewModel) {
     val on = site in settings.postSites
-    SettingsGroup { item { SiteItem(site, on) { vm.setPostSite(site, it) } } }
+    SettingsGroup { item(siteName(site)) { SiteItem(site, on) { vm.setPostSite(site, it) } } }
     if (!on) return
     val card = settings.postCard(site)
     val update = { change: (PostCardSettings) -> PostCardSettings -> vm.updatePostCard(site, change) }

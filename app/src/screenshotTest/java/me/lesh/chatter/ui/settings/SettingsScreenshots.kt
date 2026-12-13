@@ -13,6 +13,10 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import com.android.tools.screenshot.PreviewTest
 import me.lesh.chatter.R
+import me.lesh.chatter.auth.AuthState
+import me.lesh.chatter.ui.SettingsHomeList
+import me.lesh.chatter.ui.SearchField
+import me.lesh.chatter.ui.SettingsPageScaffold
 import me.lesh.chatter.auth.EndedLogin
 import me.lesh.chatter.changelog.ChangelogParser
 import me.lesh.chatter.settings.ThemeMode
@@ -112,4 +116,32 @@ private val SAMPLE_CHANGELOG = """
 @PreviewTest @Preview(widthDp = 411)
 @Composable fun ChangelogLight() = Page(dark = false) {
     ChangelogPage(ChangelogParser.parse(SAMPLE_CHANGELOG), currentVersion = "2.1.0")
+}
+
+@Composable
+private fun SettingsHome(dark: Boolean) {
+    ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
+        val context = LocalContext.current
+        SettingsPageScaffold(
+            title = R.string.settings,
+            onBack = {},
+            homeSearch = { SearchField(Modifier) {} },
+            actions = { AccountAction(AuthState.Guest, remember { ImageLoader(context) }) {} },
+        ) {
+            SettingsHomeList(colorful = false, newCategories = emptySet()) {}
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 392, heightDp = 820, locale = "de")
+@Composable fun SettingsHomeGerman() = SettingsHome(dark = true)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 800)
+@Composable fun SettingsHomeLight() = SettingsHome(dark = false)
+
+@PreviewTest @Preview(widthDp = 392, heightDp = 650, locale = "de")
+@Composable fun SettingsQuickAccess() {
+    ChatterTheme(themeMode = ThemeMode.Dark, dynamicColor = false) {
+        SearchPage(Modifier, colorful = false, query = "", onQuery = {}, onOpen = {}, onBack = {})
+    }
 }

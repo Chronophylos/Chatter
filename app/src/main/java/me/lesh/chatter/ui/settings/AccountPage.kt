@@ -2,7 +2,6 @@ package me.lesh.chatter.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -22,7 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
@@ -211,38 +209,42 @@ private fun GuestCard(onLogIn: () -> Unit) {
     }
 }
 
-/**
- * The top of the settings home: the active account's card, or the guest's way to log in. Both open
- * the account page.
- */
+/** Keep the account in reach while scrolling. Profile details live on the account page. */
 @Composable
-fun AccountSummaryCard(
-    auth: AuthState,
-    imageLoader: ImageLoader,
-    onOpen: () -> Unit,
-) {
+internal fun AccountAction(auth: AuthState, imageLoader: ImageLoader, onOpen: () -> Unit) {
     when (auth) {
-        is AuthState.LoggedIn -> ProfileCard(auth.account, imageLoader, onOpen)
-        AuthState.Guest -> GuestSummaryCard(onOpen)
+        is AuthState.LoggedIn -> {
+            val account = auth.account
+            val copyId = copyIdAction(account)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                    onClick = onOpen,
+                    onClickLabel = stringResource(R.string.settings_account),
+                    onLongClick = copyId,
+                    onLongClickLabel = stringResource(R.string.account_copy_id),
+                ),
+            ) {
+                Avatar(account.avatarUrl, imageLoader, 36.dp, contentDescription = account.name)
+            }
+        }
+        AuthState.Guest -> TextButton(onClick = onOpen) { Text(stringResource(R.string.settings_guest_login)) }
         else -> Unit
     }
 }
 
-/**
- * The account card: picture, name with Twitch id, account age and affiliate/partner status. Holding
- * it copies the id, which bug reports and supporter claims ask for. With [onOpen] a tap opens the
- * account page.
- */
+@Suppress("DEPRECATION")
 @Composable
-private fun ProfileCard(
-    account: Account,
-    imageLoader: ImageLoader,
-    onOpen: (() -> Unit)? = null,
-) {
-    @Suppress("DEPRECATION")
+private fun copyIdAction(account: Account): () -> Unit {
     val clipboard = LocalClipboardManager.current
+    return { clipboard.setText(AnnotatedString(account.userId)) }
+}
+
+/** Holding the profile card copies the Twitch id for bug reports and supporter claims. */
+@Composable
+private fun ProfileCard(account: Account, imageLoader: ImageLoader) {
     val copyLabel = stringResource(R.string.account_copy_id)
-    val copyId = { clipboard.setText(AnnotatedString(account.userId)) }
+    val copyId = copyIdAction(account)
     val subtitle = listOfNotNull(
         broadcasterType(account.broadcasterType),
         account.following?.let { pluralStringResource(R.plurals.account_following_summary, it, it) },
@@ -257,22 +259,9 @@ private fun ProfileCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (onOpen != null) {
-                        Modifier.combinedClickable(
-                            onClick = onOpen,
-                            onClickLabel = stringResource(R.string.settings_account),
-                            onLongClick = copyId,
-                            onLongClickLabel = copyLabel,
-                        )
-                    } else {
-                        // Held, not tapped: copying the id is the only action, and a ripple on
-                        // every tap would suggest more.
-                        Modifier
-                            .pointerInput(account.userId) { detectTapGestures(onLongPress = { copyId() }) }
-                            .semantics { onLongClick(copyLabel) { copyId(); true } }
-                    },
-                )
+                // Only a long press acts here, so avoid a tap ripple.
+                .pointerInput(account.userId) { detectTapGestures(onLongPress = { copyId() }) }
+                .semantics { onLongClick(copyLabel) { copyId(); true } }
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
             Avatar(account.avatarUrl, imageLoader, 72.dp)
@@ -313,66 +302,8 @@ private fun ProfileCard(
                     )
                 }
             }
-            if (onOpen != null) OpenArrow()
         }
     }
-}
-
-/** The guest's card on the settings home, in place of an account. */
-@Composable
-private fun GuestSummaryCard(onOpen: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClickLabel = stringResource(R.string.settings_account), onClick = onOpen)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(72.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            ) {
-                Icon(
-                    Icons.Default.AccountCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(50.dp),
-                )
-            }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.account_guest_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    stringResource(R.string.login_button),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            OpenArrow()
-        }
-    }
-}
-
-@Composable
-private fun OpenArrow() {
-    Icon(
-        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 8.dp),
-    )
 }
 
 @Composable

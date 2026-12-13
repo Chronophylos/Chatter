@@ -308,7 +308,6 @@
     <!-- Settings -->
     <string name="settings">Einstellungen</string>
     <string name="back">Zurück</string>
-    <string name="settings_chat">Chat</string>
     <string name="settings_font_size">Textgröße</string>
     <string name="settings_message_limit">Nachrichtenlimit pro Kanal</string>
     <string name="settings_timestamps">Zeitstempel</string>
@@ -543,20 +542,20 @@
     <!-- Settings pages -->
     <string name="settings_appearance_summary">Design, Farben, Textgröße</string>
     <string name="settings_emotes">Emotes &amp; Badges</string>
-    <string name="settings_emotes_summary">Anbieter, Animation, Badges</string>
+    <string name="settings_emotes_summary">Animationen, 7TV, BTTV, FFZ</string>
     <string name="settings_filters">Filter</string>
-    <string name="settings_filters_summary">Ausgeblendete Wörter, Regeln, Blockierte</string>
-    <string name="settings_notifications_summary">Erwähnungen, hervorgehobene Wörter, Live gehen</string>
+    <string name="settings_filters_summary">Wörter ausblenden, Regeln, Blockierte</string>
+    <string name="settings_notifications_summary">Erwähnungen, Stichwörter, Live-Starts</string>
     <string name="settings_account_summary">Konten wechseln, abmelden</string>
     <string name="settings_messages">Nachrichten</string>
-    <string name="settings_messages_summary">Scrollen, Verlauf, Nutzerkarte, Bildschirm</string>
-    <string name="settings_media">Links &amp; Bilder</string>
-    <string name="settings_media_summary">Verlinkte Bilder, GIFs, Uploads</string>
+    <string name="settings_messages_summary">Verlauf, Nutzerkarte, Bildschirm</string>
+    <string name="settings_media">Bilder &amp; GIFs</string>
+    <string name="settings_media_summary">Bildquellen, GIFs, Uploads</string>
     <string name="settings_typing">Schreiben</string>
-    <string name="settings_typing_summary">Nur lesen, Vorschläge, Eingabefeld</string>
+    <string name="settings_typing_summary">Vorschläge, Eingabefeld, nur lesen</string>
     <string name="settings_backup_summary">Einstellungen, Kanäle und mehr sichern</string>
     <string name="settings_storage">Speicher &amp; Daten</string>
-    <string name="settings_storage_summary">Datenverbrauch, Platz auf dem Handy, Cache</string>
+    <string name="settings_storage_summary">Datenverbrauch, Cache leeren</string>
     <string name="storage_group">Auf diesem Handy</string>
     <string name="storage_total">Von Chatter belegt</string>
     <string name="storage_images">Bilder</string>
@@ -578,7 +577,6 @@
     <string name="storage_clear_cache">Cache leeren</string>
     <string name="storage_clear_cache_hint">Bilder, Emote-Listen, Bot-Befehle und 7TV-Daten. Deine Einstellungen und gespeicherten Nachrichten bleiben.</string>
     <string name="storage_clear">Leeren</string>
-    <string name="settings_section_channels">Kanäle &amp; Benachrichtigungen</string>
     <string name="settings_section_data">Deine Daten</string>
     <string name="settings_about">Über Chatter</string>
     <string name="settings_about_summary">Changelog, Datenschutz, Credits</string>
@@ -614,7 +612,7 @@
     <string name="settings_links_in_app">Links in Chatter öffnen</string>
     <string name="settings_links_in_app_hint">Dein Browser öffnet sich über dem Chat</string>
     <string name="settings_browser">Browser</string>
-    <string name="settings_browser_summary">Links in Chatter, Vollbild, installierte Apps</string>
+    <string name="settings_browser_summary">Links öffnen, Vollbild, Apps</string>
     <string name="settings_links_full_screen">Links im Vollbild öffnen</string>
     <string name="settings_links_full_screen_hint">Sonst in einem Fenster über dem Chat</string>
     <string name="settings_chat_above_links">Chat nach oben schieben</string>
@@ -1212,7 +1210,7 @@
     <string name="settings_provider_only_badges">Nur Badges</string>
     <string name="settings_provider_emotes">Emotes</string>
     <string name="settings_provider_emotes_hint">In Nachrichten und in der Emote-Auswahl</string>
-    <string name="settings_provider_emotes_all_off">Alle Emotes sind aus. Schalte „Emotes anzeigen“ eine Seite zurück ein.</string>
+    <string name="settings_provider_emotes_all_off">„Emotes anzeigen“ ist unter „Emotes &amp; Badges“ ausgeschaltet.</string>
     <string name="settings_provider_global_emotes">Globale Emotes</string>
     <string name="settings_provider_global_emotes_hint">Emotes, die in jedem Kanal funktionieren</string>
     <string name="settings_provider_badges">Badges</string>
@@ -1286,6 +1284,17 @@
     <!-- Statistik -->
     <string name="settings_stats">Statistik</string>
     <string name="settings_stats_summary">Nachrichten, Kanäle, aktive Tage</string>
+
+    <!-- Settings overview and search -->
+    <string name="settings_section_links">Links &amp; Medien</string>
+    <string name="settings_guest_login">Anmelden</string>
+    <string name="settings_suggestions">Schnellzugriff</string>
+    <string name="search_also_time">Uhrzeit, Zeitangaben</string>
+    <string name="search_also_screen">Akku, Bildschirm bleibt an, Standby</string>
+    <string name="search_also_block">Sperren, blocken, entblocken</string>
+    <string name="search_also_highlight">Wörter hervorheben, Stichwörter</string>
+    <string name="search_also_data">Datenvolumen, mobile Daten</string>
+    <string name="search_also_media">Links &amp; Bilder</string>
     <string name="settings_search">Einstellungen durchsuchen</string>
     <string name="settings_search_clear">Suche leeren</string>
     <string name="settings_search_none">Keine Einstellungen gefunden</string>

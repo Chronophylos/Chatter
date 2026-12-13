@@ -44,25 +44,6 @@ import me.lesh.chatter.ui.chat.isWellKnownBadge
 /** Emotes and badges in one place: one entry per provider, each opening its own page, and what holds for all of them. */
 @Composable
 internal fun EmotesPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    val hiddenBadges by vm.hiddenBadges.collectAsStateWithLifecycle()
-    SettingsGroup(R.string.settings_providers) {
-        Provider.entries.forEach { provider ->
-            item(provider.title) {
-                val hidden = provider.badges?.let { badges -> hiddenBadges.count { it.provider == badges } } ?: 0
-                ListItem(
-                    headlineContent = { Text(stringResource(provider.title)) },
-                    supportingContent = {
-                        val summary = stringResource(providerSummary(provider, settings))
-                        Text(if (hidden == 0) summary else summary + " · " + pluralStringResource(R.plurals.settings_provider_badges_hidden, hidden, hidden))
-                    },
-                    leadingContent = { ProviderLogo(provider) },
-                    trailingContent = { NavChevron() },
-                    colors = transparentItem(),
-                    modifier = Modifier.tileClickable { open(providerPage(provider)) },
-                )
-            }
-        }
-    }
     SettingsGroup(R.string.settings_group_emotes) {
         item(R.string.settings_emotes_enabled) { SwitchItem(R.string.settings_emotes_enabled, settings.emotesEnabled, vm::setEmotesEnabled, R.string.settings_emotes_new_messages_hint) }
         item(R.string.settings_animated_emotes) { SwitchItem(R.string.settings_animated_emotes, settings.animatedEmotes, vm::setAnimatedEmotes) }
@@ -87,6 +68,25 @@ internal fun EmotesPage(settings: Settings, vm: MainViewModel, open: (SettingsSu
                 colors = transparentItem(),
                 modifier = Modifier.tileClickable { open(SettingsSubPage.HiddenEmotes) },
             )
+        }
+    }
+    val hiddenBadges by vm.hiddenBadges.collectAsStateWithLifecycle()
+    SettingsGroup(R.string.settings_providers) {
+        Provider.entries.forEach { provider ->
+            item(provider.title) {
+                val hidden = provider.badges?.let { badges -> hiddenBadges.count { it.provider == badges } } ?: 0
+                ListItem(
+                    headlineContent = { Text(stringResource(provider.title)) },
+                    supportingContent = {
+                        val summary = stringResource(providerSummary(provider, settings))
+                        Text(if (hidden == 0) summary else summary + " · " + pluralStringResource(R.plurals.settings_provider_badges_hidden, hidden, hidden))
+                    },
+                    leadingContent = { ProviderLogo(provider) },
+                    trailingContent = { NavChevron() },
+                    colors = transparentItem(),
+                    modifier = Modifier.tileClickable { open(providerPage(provider)) },
+                )
+            }
         }
     }
 }
