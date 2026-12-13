@@ -60,6 +60,7 @@ import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.emotes.EmoteOwner
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.emotes.HiddenEmote
+import me.lesh.chatter.eventsub.EventSubPlan
 import me.lesh.chatter.ui.chat.PlannedTime
 import me.lesh.chatter.net.HelixBlockedUser
 import me.lesh.chatter.net.HelixChannelSearch
@@ -212,6 +213,15 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** Who was seen timed out or banned where the user moderates, per channel by lowercase login. */
     val penalizedChatters = c.chat.penalized.penalties
+
+    /** What mods did this session where the user moderates, per channel, newest first. */
+    val modActivity = c.chat.modActivity.entries
+
+    /** The channel whose mod activity page is open over the chat; null while none is. */
+    val openModActivity = MutableStateFlow<String?>(null)
+
+    /** Whether the login lets Twitch tell Chatter what mods do; older logins do not. */
+    val readsModeration: Boolean get() = EventSubPlan.readsModeration(c.auth.account?.scopes)
 
     /** Ends the timeout or ban of [item]'s author; if Twitch refuses, the chat says why. */
     fun liftPenalty(item: ChatItem) {

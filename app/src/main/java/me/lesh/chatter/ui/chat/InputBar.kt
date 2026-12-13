@@ -210,7 +210,8 @@ import androidx.compose.ui.geometry.Size
  * ([onReuseSent]); with [saved] the user's snippets and saved messages, which go there the same way;
  * with [onPickPicture] and [onTakePhoto] picking or taking a picture to send;
  * and given [chatModes], those of the channel the input sends to when the user moderates it, the
- * chat modes, a change to which goes to [onChatModes] as the wished state. The last messages, the
+ * chat modes, a change to which goes to [onChatModes] as the wished state, and [onModActivity], what
+ * mods did there. The last messages, the
  * saved ones and the chat modes open as a panel
  * above the input in the menu's place. Inside a [TapWatchHost] a tap anywhere else closes the menu
  * and still does what it does. Unlike the panels the menu cannot be pulled down. Without
@@ -259,6 +260,7 @@ fun InputBar(
     onSendChannel: (String) -> Unit = {},
     chatModes: RoomState? = null,
     onChatModes: (RoomState) -> Unit = {},
+    onModActivity: (() -> Unit)? = null,
     sendLater: SendLater? = null,
     buildStripe: Boolean = false,
     replyPictureUrl: String? = null,
@@ -524,6 +526,7 @@ fun InputBar(
                     scheduled = waiting.size,
                     onScheduled = { panels.openFromMenu(InputPanel.Scheduled) },
                     modifier = Modifier.onGloballyPositioned { menuAnchor.menu = it },
+                    onModActivity = onModActivity?.let { open -> { panels.fromMenu(open) } }.takeIf { offersModes && !typed },
                 )
             }
             if (suggestionsOverChat) {

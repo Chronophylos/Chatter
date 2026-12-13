@@ -22,6 +22,9 @@ internal sealed interface DevLink {
     /** The page of a channel or combined chat, over the chat. */
     data class ChannelPage(val channel: String) : DevLink
 
+    /** What mods did in [channel], over the chat. */
+    data class ModActivity(val channel: String) : DevLink
+
     data class Inbox(val tab: Int) : DevLink
 
     /** The settings home without [page] or [subPage]; a [subPage] alone goes back to the home. */
@@ -42,6 +45,7 @@ internal sealed interface DevLink {
                     else -> null
                 }
                 "channel" -> arguments.singleOrNull()?.let { ChannelPage(it.lowercase()) }
+                "modactivity" -> arguments.singleOrNull()?.let { ModActivity(it.lowercase()) }
                 "inbox" -> when (arguments.map(::plain)) {
                     emptyList<String>(), listOf("mentions") -> Inbox(INBOX_TAB_MENTIONS)
                     listOf("whispers") -> Inbox(INBOX_TAB_WHISPERS)

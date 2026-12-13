@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -239,7 +240,8 @@ internal fun GrowingFromDots(visible: Boolean, dots: Offset, overChat: Boolean, 
  * messages are only there while there are any, [scheduled] of them. What does not fit in one row,
  * at least [MENU_ENTRY_MIN_WIDTH] an entry, goes on in the next, and the rows share the entries
  * evenly across the panel's width (see [menuRows]): six on a phone are three and three, not five
- * and a lone one.
+ * and a lone one. What only a mod may do ([onChatModes], [onModActivity]) follows below a line, in
+ * the same columns.
  */
 @Composable
 internal fun InputMenu(
@@ -252,6 +254,7 @@ internal fun InputMenu(
     scheduled: Int,
     onScheduled: () -> Unit,
     modifier: Modifier = Modifier,
+    onModActivity: (() -> Unit)? = null,
 ) {
     val entries = listOfNotNull(
         onPickPicture?.let { MenuItem(R.drawable.ic_image, stringResource(R.string.input_pick_picture), it) },
@@ -260,22 +263,36 @@ internal fun InputMenu(
         onSaved?.let { MenuItem(R.drawable.ic_bookmark_border, stringResource(R.string.saved_title), it) },
         onSendLater?.let { MenuItem(R.drawable.ic_schedule_send, stringResource(R.string.send_later), it) },
         MenuItem(R.drawable.ic_schedule, stringResource(R.string.scheduled_menu, scheduled), onScheduled).takeIf { scheduled > 0 },
+    )
+    val modEntries = listOfNotNull(
         onChatModes?.let { MenuItem(R.drawable.ic_shield, stringResource(R.string.chat_modes), it) },
+        onModActivity?.let { MenuItem(R.drawable.ic_gavel, stringResource(R.string.mod_activity_menu), it) },
     )
     InputPanelSurface(title = null, onClose = null, modifier) {
         BoxWithConstraints(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             val fit = (maxWidth / MENU_ENTRY_MIN_WIDTH).toInt().coerceAtLeast(1)
             val rows = menuRows(entries, fit)
-            val perRow = rows.maxOfOrNull { it.size } ?: 1
+            val modRows = menuRows(modEntries, fit)
+            val perRow = (rows + modRows).maxOfOrNull { it.size } ?: 1
             Column {
-                rows.forEach { row ->
-                    Row {
-                        row.forEach { MenuEntry(it.icon, it.label, it.onClick, Modifier.weight(1f)) }
-                        // Keeps a shorter last row in the columns above it.
-                        repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
+                MenuRows(rows, perRow)
+                if (rows.isNotEmpty() && modRows.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 }
+                MenuRows(modRows, perRow)
             }
+        }
+    }
+}
+
+/** [rows] of entries in [perRow] columns of the same width. */
+@Composable
+private fun MenuRows(rows: List<List<MenuItem>>, perRow: Int) {
+    rows.forEach { row ->
+        Row {
+            row.forEach { MenuEntry(it.icon, it.label, it.onClick, Modifier.weight(1f)) }
+            // Keeps a shorter last row in the columns above it.
+            repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }
@@ -325,7 +342,7 @@ private fun MenuEntry(icon: Int, label: String, onClick: () -> Unit, modifier: M
         }
         Text(
             label,
-            // At a large font size "Gespeichert" or "Moderation" outgrow the entry; hyphenated
+            // At a large font size "Gespeichert" or "Aktivität" outgrow the entry; hyphenated
             // they break where a reader expects.
             style = MaterialTheme.typography.labelMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph),
             textAlign = TextAlign.Center,

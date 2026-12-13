@@ -1,0 +1,43 @@
+package me.lesh.chatter.ui.chat
+
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.android.tools.screenshot.PreviewTest
+import me.lesh.chatter.settings.ThemeMode
+import me.lesh.chatter.ui.theme.ChatterTheme
+
+/* The input's menu, for a viewer and for a mod, whose own entries follow below a line. */
+
+@Composable
+private fun Menu(dark: Boolean, mod: Boolean) {
+    ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
+        Surface(color = MaterialTheme.colorScheme.background) {
+            InputMenu(
+                onPickPicture = {},
+                onTakePhoto = {},
+                onRecentlySent = {},
+                onSaved = {},
+                onChatModes = if (mod) ({}) else null,
+                onSendLater = {},
+                scheduled = 0,
+                onScheduled = {},
+                onModActivity = if (mod) ({}) else null,
+                modifier = Modifier.padding(8.dp),
+            )
+        }
+    }
+}
+
+@PreviewTest @Preview(widthDp = 411)
+@Composable fun InputMenuViewer() = Menu(dark = false, mod = false)
+
+@PreviewTest @Preview(widthDp = 411)
+@Composable fun InputMenuMod() = Menu(dark = false, mod = true)
+
+@PreviewTest @Preview(widthDp = 411, locale = "de")
+@Composable fun InputMenuModDark() = Menu(dark = true, mod = true)

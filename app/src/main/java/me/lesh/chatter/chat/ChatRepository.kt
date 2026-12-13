@@ -145,6 +145,9 @@ class ChatRepository(
     /** Who was timed out or banned where the user moderates; see [PenalizedChatters]. */
     val penalized = PenalizedChatters()
 
+    /** What mods did where the user moderates, for the activity page; see [ModActivity]. */
+    val modActivity = ModActivity()
+
     private val channelChanges = ChannelChanges { ch -> channelRepo.info.value[ch].let { it?.title.orEmpty() to it?.game.orEmpty() } }
 
     // --- state touched only on `worker` ---
@@ -317,6 +320,7 @@ class ChatRepository(
                 autoMod.keepOnly(it)
                 suspicious.keepOnly(it)
                 penalized.keepOnly(it)
+                modActivity.keepOnly(it)
             }
         }
 
@@ -576,6 +580,7 @@ class ChatRepository(
         autoMod.clear()
         suspicious.clear()
         penalized.clear()
+        modActivity.clear()
         modLog.clear()
         ownHolds.clear()
         channelChanges.clear()
@@ -635,6 +640,7 @@ class ChatRepository(
             autoMod.forget(ch)
             suspicious.forget(ch)
             penalized.forget(ch)
+            modActivity.forget(ch)
             channelChanges.forget(ch)
             loadedChannels.remove(ch)
             held.remove(ch)
@@ -894,6 +900,7 @@ class ChatRepository(
             is EventSubEvent.Moderation -> rooms.channelOf(event.channelId)?.takeIf { it in rooms.moderated.value }?.let {
                 modLog.fromEventSub(it, event.moderator, event.action)
                 penalized.onModAction(it, event.action)
+                modActivity.record(it, event.moderator, event.action)
             }
             is EventSubEvent.OwnMessageHeld -> {
                 val login = auth.account?.login ?: return
