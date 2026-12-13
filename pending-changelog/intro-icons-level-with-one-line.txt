@@ -1,1 +1,0 @@
-patch: Line up the icons in the onboarding with their text when it fits on one line

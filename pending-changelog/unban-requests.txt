@@ -1,1 +1,0 @@
-minor: Answer unban requests in channels you moderate, with a count on the input's menu

@@ -1,1 +1,0 @@
-patch: Show 7TV paints that are a single color

@@ -3,6 +3,45 @@
 Every release of Chatter, newest first. Written from the entries in `pending-changelog/` by
 `./gradlew releaseVersion`, and shown in the app under Settings → About → Changelog.
 
+## 0.18.0 — 2026-12-13
+- minor: Answer unban requests in channels you moderate, with a count on the input's menu
+- minor: Ask each account once whether others may see its 7TV badge and name color, off until it agrees
+- minor: End a timeout or lift a ban from the chatter's card, which says how long a timeout has left
+- minor: Keep typing while the chat reconnects, and a message sent meanwhile goes out once it is back
+- minor: Manage highlights and filters together, choose alerts by channel and sign in to 7TV under Emotes & badges
+- minor: See messages AutoMod holds right in the chat, with who allowed or denied them
+- minor: See the viewers of a channel you moderate, and mention them with a tap
+- minor: See what mods did in a channel you moderate, under Activity in the input's menu
+- minor: See which chatters are monitored, restricted or likely dodging a ban, and set it from their card
+- minor: Send announcements in color with /announceblue, /announcegreen, /announceorange or /announcepurple
+- minor: Suggest the channels you moderate first while you type a name to add
+- minor: Typing / shows what each command does, only offers what works in the channel and suggests names and values
+- minor: Use /warn, /shield, /monitor, /restrict, /clip, /marker, /commercial, /mods, /vips and /block in the chat
+- patch: After switching accounts, threads the other account followed no longer count as mentions
+- patch: Catch up on 7TV changes after a busy chat or a missed subscription confirmation
+- patch: Catch up on 7TV emote changes after a lost connection, also when you came back to Chatter within 30 minutes
+- patch: Check that older 7TV logins match your Twitch account before you change emotes
+- patch: Drop a 7TV badge or paint from a name once 7TV has not confirmed it for a week
+- patch: Encrypt the upload keys kept with your recent uploads too
+- patch: Keep a pulled-down bot command hint on the input field when replying, below the reply
+- patch: Keep drafts, refused messages and pictures with the account they were written as when switching accounts
+- patch: Keep the 7TV login from ending up on another of your Twitch accounts
+- patch: Keep the keys you give upload sites encrypted on the phone, like your Twitch login
+- patch: Line up the icons in the onboarding with their text when it fits on one line
+- patch: Never send a planned message twice when the phone's storage is full
+- patch: Open settings directly from search and find your account at the top right of Settings
+- patch: Show 7TV badges and paints again soon after switching them back on
+- patch: Show 7TV emote changes made while Chatter was in the background as soon as you come back
+- patch: Show 7TV paints and badges on messages written in the first 30 minutes after leaving Chatter
+- patch: Show 7TV paints that are a single color
+- patch: Show two-digit counts on the inbox button in full
+- patch: Stay disconnected after Disconnect in the notification or closing with the app, until Chatter is opened again
+- patch: Stop loading the previous account's Twitch emotes and block list once you switch accounts or log out
+- patch: Stop logging who wears a 7TV badge or name color
+- patch: Use less data for 7TV emotes by loading only the sets that changed
+- patch: Use less memory while a busy chat is on screen
+- patch: Write the app's log with less work, which saves battery while a busy chat runs in the background
+
 ## 0.17.0 — 2026-12-06
 - minor: Allow or deny messages AutoMod holds back right above the chat where you are a mod
 - minor: Choose how deleted messages look: struck through, grayed out, only “Message deleted”, or hidden

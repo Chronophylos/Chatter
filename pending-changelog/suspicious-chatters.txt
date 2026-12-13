@@ -1,1 +1,0 @@
-minor: See which chatters are monitored, restricted or likely dodging a ban, and set it from their card

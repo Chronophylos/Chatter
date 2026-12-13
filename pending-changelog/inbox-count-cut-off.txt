@@ -1,1 +1,0 @@
-patch: Show two-digit counts on the inbox button in full

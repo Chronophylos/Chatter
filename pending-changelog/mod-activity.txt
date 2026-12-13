@@ -1,1 +1,0 @@
-minor: See what mods did in a channel you moderate, under Activity in the input's menu

@@ -1,1 +1,0 @@
-minor: See messages AutoMod holds right in the chat, with who allowed or denied them
