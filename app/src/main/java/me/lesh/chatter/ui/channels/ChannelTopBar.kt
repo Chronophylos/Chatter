@@ -24,11 +24,9 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -196,15 +194,7 @@ fun ChannelTopBar(
                 imageLoader = imageLoader,
                 onSelect = onSelect,
             )
-            if (onInbox != null) {
-                IconButton(onClick = onInbox) {
-                    BadgedBox(
-                        badge = { if (inboxUnread > 0) Badge { Text(formatCount(inboxUnread)) } },
-                    ) {
-                        Icon(Icons.Default.MailOutline, contentDescription = stringResource(R.string.inbox_title))
-                    }
-                }
-            }
+            if (onInbox != null) InboxButton(inboxUnread, onInbox)
             IconButton(onClick = onSettings) {
                 // The dot is the only hint out here that an update is waiting.
                 SettingsGear(updateDot = settingsBadge, celebrate = celebrate)

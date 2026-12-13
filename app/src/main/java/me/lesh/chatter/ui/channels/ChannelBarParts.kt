@@ -1,11 +1,19 @@
 package me.lesh.chatter.ui.channels
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -40,6 +48,21 @@ internal fun DraftMark() {
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.size(14.dp),
     )
+}
+
+/**
+ * The inbox button with its unread count. The count lies over the button rather than in it: an
+ * [IconButton] clips its content to its round shape, which cut off any count of two digits.
+ */
+@Composable
+internal fun InboxButton(unread: Int, onClick: () -> Unit) {
+    Box(contentAlignment = Alignment.Center) {
+        IconButton(onClick = onClick) {
+            Icon(Icons.Default.MailOutline, contentDescription = stringResource(R.string.inbox_title))
+        }
+        // An empty stand-in of the icon's size, so the count sits where it would on the icon itself.
+        if (unread > 0) BadgedBox(badge = { Badge { Text(formatCount(unread)) } }) { Spacer(Modifier.size(24.dp)) }
+    }
 }
 
 internal fun formatCount(n: Int): String = if (n > 999) "999+" else n.toString()
