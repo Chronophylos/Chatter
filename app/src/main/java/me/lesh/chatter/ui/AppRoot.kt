@@ -25,13 +25,14 @@ import me.lesh.chatter.ui.channels.ChannelScreen
 import me.lesh.chatter.ui.inbox.InboxScreen
 import me.lesh.chatter.ui.mod.ChattersScreen
 import me.lesh.chatter.ui.mod.ModActivityScreen
+import me.lesh.chatter.ui.mod.UnbanRequestsScreen
 import me.lesh.chatter.ui.onboarding.OnboardingScreen
 import me.lesh.chatter.ui.onboarding.SevenTvStyleIntroScreen
 import me.lesh.chatter.ui.recap.RecapScreen
 import me.lesh.chatter.ui.settings.CrashOfferSheet
 
 /** The screens after login: the chat and those it opens over itself, deepest last for the slide's direction. */
-private enum class Screen { Chat, Channel, ModActivity, Chatters, Inbox, Picture, Settings, Recap }
+private enum class Screen { Chat, Channel, ModActivity, Chatters, UnbanRequests, Inbox, Picture, Settings, Recap }
 
 @Composable
 fun AppRoot(vm: MainViewModel) {
@@ -62,6 +63,7 @@ fun AppRoot(vm: MainViewModel) {
         channelPage = null
         vm.openModActivity.value = null
         vm.openChatters.value = null
+        vm.openUnbanRequests.value = null
     }
     // After the last logout the settings would stay underneath the login screen, and the next login
     // would land there instead of in the chat.
@@ -71,6 +73,7 @@ fun AppRoot(vm: MainViewModel) {
             channelPage = null
             vm.openModActivity.value = null
             vm.openChatters.value = null
+            vm.openUnbanRequests.value = null
         }
         if (auth !is AuthState.LoggedIn) showInbox = false
         if (auth is AuthState.LoggedOut) vm.closeRecap()
@@ -96,10 +99,12 @@ fun AppRoot(vm: MainViewModel) {
         channelPage = (link as? DevLink.ChannelPage)?.channel
         vm.openModActivity.value = (link as? DevLink.ModActivity)?.channel
         vm.openChatters.value = (link as? DevLink.Chatters)?.channel
+        vm.openUnbanRequests.value = (link as? DevLink.UnbanRequests)?.channel
         when (link) {
             is DevLink.Chat -> link.channel?.let { vm.requestedChannel.value = it }
             is DevLink.Inbox -> vm.requestedInbox.value = link.tab
-            is DevLink.ChannelPage, is DevLink.ModActivity, is DevLink.Chatters -> Unit
+            is DevLink.ChannelPage, is DevLink.ModActivity, is DevLink.Chatters,
+            is DevLink.UnbanRequests -> Unit
             // The settings open on the link's page and clear it then.
             is DevLink.Settings -> return@LaunchedEffect
         }
@@ -116,6 +121,9 @@ fun AppRoot(vm: MainViewModel) {
     val chattersChannel by vm.openChatters.collectAsStateWithLifecycle()
     var shownChattersChannel by remember { mutableStateOf("") }
     chattersChannel?.let { shownChattersChannel = it }
+    val unbanRequestsChannel by vm.openUnbanRequests.collectAsStateWithLifecycle()
+    var shownUnbanRequestsChannel by remember { mutableStateOf("") }
+    unbanRequestsChannel?.let { shownUnbanRequestsChannel = it }
     val pictureOpened by vm.pictureInput.opened.collectAsStateWithLifecycle()
     LaunchedEffect(pictureOpened) {
         if (!pictureOpened) return@LaunchedEffect
@@ -163,6 +171,7 @@ fun AppRoot(vm: MainViewModel) {
                 picture -> Screen.Picture
                 showInbox -> Screen.Inbox
                 chattersChannel != null -> Screen.Chatters
+                unbanRequestsChannel != null -> Screen.UnbanRequests
                 modActivityChannel != null -> Screen.ModActivity
                 channelPage != null -> Screen.Channel
                 else -> Screen.Chat
@@ -173,6 +182,7 @@ fun AppRoot(vm: MainViewModel) {
                 channelPage = null
                 vm.openModActivity.value = null
                 vm.openChatters.value = null
+                vm.openUnbanRequests.value = null
                 vm.closeWhisper()
             }
             val back: () -> Unit = when (screen) {
@@ -222,6 +232,7 @@ fun AppRoot(vm: MainViewModel) {
                     )
                     Screen.ModActivity -> ModActivityScreen(vm, shownModActivityChannel, onBack = toChat)
                     Screen.Chatters -> ChattersScreen(vm, shownChattersChannel, onBack = toChat)
+                    Screen.UnbanRequests -> UnbanRequestsScreen(vm, shownUnbanRequestsChannel, onBack = toChat)
                     Screen.Channel -> channelPage?.let { page ->
                         ChannelScreen(
                             vm,

@@ -28,6 +28,9 @@ internal sealed interface DevLink {
     /** Who is in [channel]'s chat, over the chat. */
     data class Chatters(val channel: String) : DevLink
 
+    /** The open unban requests of [channel], over the chat. */
+    data class UnbanRequests(val channel: String) : DevLink
+
     data class Inbox(val tab: Int) : DevLink
 
     /** The settings home without [page] or [subPage]; a [subPage] alone goes back to the home. */
@@ -50,6 +53,7 @@ internal sealed interface DevLink {
                 "channel" -> arguments.singleOrNull()?.let { ChannelPage(it.lowercase()) }
                 "modactivity" -> arguments.singleOrNull()?.let { ModActivity(it.lowercase()) }
                 "chatters" -> arguments.singleOrNull()?.let { Chatters(it.lowercase()) }
+                "unbanrequests" -> arguments.singleOrNull()?.let { UnbanRequests(it.lowercase()) }
                 "inbox" -> when (arguments.map(::plain)) {
                     emptyList<String>(), listOf("mentions") -> Inbox(INBOX_TAB_MENTIONS)
                     listOf("whispers") -> Inbox(INBOX_TAB_WHISPERS)

@@ -250,4 +250,27 @@ class EventSubFrameTest {
         assertEquals(EventSubEvent.LowTrustChanged("1337", "viewer", LowTrust.Off), update("no_treatment"))
         assertNull(update("something_new"))
     }
+
+    @Test
+    fun anUnbanRequestAndItsAnswer() {
+        val created = notification(
+            "channel.unban_request.create",
+            """
+            {"id":"r1","broadcaster_user_id":"1337","broadcaster_user_login":"channel","broadcaster_user_name":"Channel",
+             "user_id":"42","user_login":"viewer","user_name":"Viewer","text":"I am sorry","created_at":"2026-11-03T19:59:00Z"}
+            """,
+        ).event
+        assertEquals(
+            EventSubEvent.UnbanRequested("1337", "r1", "42", "viewer", "Viewer", "I am sorry", 1_793_735_940_000L),
+            created,
+        )
+        val resolved = notification(
+            "channel.unban_request.resolve",
+            """
+            {"id":"r1","broadcaster_user_id":"1337","moderator_id":"7","moderator_login":"mod","moderator_name":"Mod",
+             "user_id":"42","user_login":"viewer","user_name":"Viewer","resolution_text":"ok","status":"approved"}
+            """,
+        ).event
+        assertEquals(EventSubEvent.UnbanRequestResolved("1337", "r1"), resolved)
+    }
 }

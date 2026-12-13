@@ -28,6 +28,8 @@ private fun Menu(dark: Boolean, mod: Boolean) {
                 onScheduled = {},
                 onModActivity = if (mod) ({}) else null,
                 onChatters = if (mod) ({}) else null,
+                onUnbanRequests = if (mod) ({}) else null,
+                unbanRequests = 2,
                 modifier = Modifier.padding(8.dp),
             )
         }

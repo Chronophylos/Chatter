@@ -22,6 +22,7 @@ object EventSubPlan {
         val autoMod = allows(AUTOMOD_SCOPE)
         val modLog = readsModeration(scopes)
         val suspicious = allows(SUSPICIOUS_SCOPE)
+        val unbanRequests = allows(UNBAN_REQUESTS_SCOPE)
         return buildList {
             for (channelId in moderated) {
                 val asMod = mapOf("broadcaster_user_id" to channelId, "moderator_user_id" to userId)
@@ -33,6 +34,10 @@ object EventSubPlan {
                 if (suspicious) {
                     add(EventSubSubscription("channel.suspicious_user.message", "1", asMod))
                     add(EventSubSubscription("channel.suspicious_user.update", "1", asMod))
+                }
+                if (unbanRequests) {
+                    add(EventSubSubscription("channel.unban_request.create", "1", asMod))
+                    add(EventSubSubscription("channel.unban_request.resolve", "1", asMod))
                 }
             }
             // AutoMod never holds a mod's message. Only channels the user looked at: they are the
@@ -54,6 +59,9 @@ object EventSubPlan {
     }
 
     const val AUTOMOD_SCOPE = "moderator:manage:automod"
+
+    /** Covers reading them too. */
+    const val UNBAN_REQUESTS_SCOPE = "moderator:manage:unban_requests"
 
     /** Twitch refuses the manage scope here, though it covers reading elsewhere. */
     private const val SUSPICIOUS_SCOPE = "moderator:read:suspicious_users"
