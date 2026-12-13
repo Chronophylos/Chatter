@@ -32,6 +32,7 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
+import me.lesh.chatter.chat.ChatterList
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ChatItem
@@ -219,6 +220,23 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
 
     /** The channel whose mod activity page is open over the chat; null while none is. */
     val openModActivity = MutableStateFlow<String?>(null)
+
+    /** The channel whose chatter list is open over the chat; null while none is. */
+    val openChatters = MutableStateFlow<String?>(null)
+
+    /** Whether the login lets Chatter list who is in a chat; older logins do not. */
+    val listsChatters: Boolean get() = c.chat.listsChatters
+
+    /** Who is in [channel]'s chat right now; null when Twitch did not say. */
+    suspend fun chattersIn(channel: String): ChatterList? = c.chat.chattersIn(channel)
+
+    /** Puts @[name] into the input, to write in [channel]. */
+    fun mentionName(channel: String, name: String) {
+        if (settings.value.readOnly) return
+        selectSendChannel(channel)
+        val (text, cursor) = Autocomplete.insert(input.text, input.selection.start, "@$name")
+        composer.input = TextFieldValue(text, TextRange(cursor))
+    }
 
     /** Whether the login lets Twitch tell Chatter what mods do; older logins do not. */
     val readsModeration: Boolean get() = EventSubPlan.readsModeration(c.auth.account?.scopes)
@@ -787,9 +805,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun mention(item: ChatItem): Boolean {
         if (settings.value.readOnly) return false
         val name = item.displayName ?: item.login ?: return false
-        selectSendChannel(item.channel)
-        val (text, cursor) = Autocomplete.insert(input.text, input.selection.start, "@$name")
-        composer.input = TextFieldValue(text, TextRange(cursor))
+        mentionName(item.channel, name)
         return true
     }
 
