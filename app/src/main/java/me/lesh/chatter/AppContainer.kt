@@ -550,8 +550,10 @@ class AppContainer(
                 whisperInbox.add(it)
             }
         }
+        // Side by side: the login decides when the chat can show and connect, and the chat waits
+        // for the cached channel ids itself.
+        scope.launch { channels.loadCache() }
         scope.launch {
-            channels.loadCache()
             auth.restore()
             DevLogin.logInIfWaiting(context.filesDir, auth)
             accountLifecycle.adoptOwnerlessData()

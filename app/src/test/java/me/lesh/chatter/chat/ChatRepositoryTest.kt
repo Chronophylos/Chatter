@@ -48,12 +48,16 @@ class ChatRepositoryTest {
     /** The channels asked for at the recent-messages service, whether for their first load or a gap. */
     private val historyRequests = mutableListOf<String>()
 
+    /** Logins asked for at Twitch's users endpoint, which the ids of the last start make unneeded. */
+    private val userRequests = mutableListOf<String>()
+
     private val http = OkHttpClient.Builder()
         .dispatcher(Dispatcher(RightHere()))
         .addInterceptor { chain ->
             val url = chain.request().url
             val isHistory = url.host == "recent-messages.robotty.de"
             if (isHistory) historyRequests += url.pathSegments.last()
+            if (url.encodedPath == "/helix/users") userRequests += url.queryParameterValues("login").filterNotNull()
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("")
                 .code(if (isHistory) 200 else 404)
                 .body((if (isHistory) """{"messages":[]}""" else "").toResponseBody("application/json".toMediaType()))
@@ -96,7 +100,8 @@ class ChatRepositoryTest {
 
     private val connection = FakeConnection()
     private val context = ContextWrapper(null)
-    private val helix = HelixApi(http) { null }
+    // A token, so a request for ids would go out and be seen.
+    private val helix = HelixApi(http) { "token" }
     private val thirdParty = ThirdPartyApi(http)
     private val auth = AuthRepository(MemoryStore(), http)
     private val emotes = EmoteRepository(helix, thirdParty)
@@ -104,7 +109,15 @@ class ChatRepositoryTest {
     private val blocked = BlockedUsersRepository(helix, scope)
     private val chat = ChatRepository(
         context, connection, MessageBuilder(emotes, badges), emotes, badges, CheermoteRepository(helix),
-        ChannelRepository(MemoryStore(preferencesOf(stringPreferencesKey("channels") to "forsen,xqc")), helix, scope),
+        ChannelRepository(
+            MemoryStore(
+                preferencesOf(
+                    stringPreferencesKey("channels") to "forsen,xqc",
+                    stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"22484632"},{"login":"xqc","id":"71092938"}]""",
+                )
+            ),
+            helix, scope,
+        ),
         thirdParty, helix, auth, CommandExecutor(context, helix, auth, WhisperSender(context, helix, auth), blocked), notices,
         { _, _ -> null }, NoHoldNotices, ChatterRegistry(), blocked, stats,
         MutableStateFlow(emptyList()), MutableStateFlow(Settings()), emptyFlow(), scope, onWrote = { _, _ -> }, worker = dispatcher,
@@ -167,5 +180,12 @@ class ChatRepositoryTest {
         scope.advanceUntilIdle()
         assertEquals(ChatStatus.Reconnecting, chat.connectionStatus.value)
         assertEquals(listOf("forsen", "xqc"), historyRequestsDuring { connect() })
+    }
+
+    /** AppContainer reads the cache and the login side by side; the login can be done first. */
+    @Test
+    fun aLoginReadBeforeTheCacheStillUsesTheCachedIds() {
+        logIn()
+        assertEquals(emptyList<String>(), userRequests)
     }
 }

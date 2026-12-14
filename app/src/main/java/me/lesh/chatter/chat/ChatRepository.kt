@@ -643,7 +643,7 @@ class ChatRepository(
         if (added.isNotEmpty() || removed.isNotEmpty()) {
             AppLog.i(TAG, "Channels: ${added.size} added, ${removed.size} removed, ${list.size} open")
         }
-        val removedIds = removed.mapNotNull { rooms.id(it) ?: channelRepo.info.value[it]?.id }
+        val removedIds = removed.mapNotNull { rooms.id(it) ?: channelRepo.idOf(it) }
         removed.forEach { ch ->
             irc.part(ch)
             buffers.close(ch)
@@ -663,7 +663,7 @@ class ChatRepository(
             historyMissing.remove(ch)
             _unreadMentions.update { it - ch }
         }
-        val keptIds = list.mapNotNullTo(HashSet()) { rooms.id(it) ?: channelRepo.info.value[it]?.id }
+        val keptIds = list.mapNotNullTo(HashSet()) { rooms.id(it) ?: channelRepo.idOf(it) }
         removedIds.filterNot { it in keptIds }.forEach { id ->
             val keepBadges = buffers.usesBadgeChannel(id) || sharedChats.sessions.value.values.any { id in it }
             val load = listLoads.remove(id)
@@ -693,7 +693,10 @@ class ChatRepository(
         // First, so the user does not look at an empty screen while the ids and emotes load.
         channels.forEach { announceHistory(it) }
         try {
-            val unknown = channels.filter { rooms.id(it) == null && channelRepo.info.value[it]?.id == null }
+            // The ids of the last start, read alongside the login: waiting for them is quicker than
+            // asking Twitch, and without a login waiting for each ROOMSTATE.
+            channelRepo.loadCache()
+            val unknown = channels.filter { rooms.id(it) == null && channelRepo.idOf(it) == null }
             val found = if (unknown.isEmpty()) emptyMap() else channelRepo.refreshUsers(unknown)
             coroutineScope {
                 channels.groupBy(::priority).toSortedMap().values.forEach { group ->
@@ -718,7 +721,7 @@ class ChatRepository(
             if (channel !in channelRepo.channels.value) return
             // Without a login Twitch's API tells no ids, so a channel new to the app waits for its
             // ROOMSTATE; without the id its history would come before its emotes.
-            val id = rooms.id(channel) ?: channelRepo.info.value[channel]?.id ?: foundId
+            val id = rooms.id(channel) ?: channelRepo.idOf(channel) ?: foundId
                 ?: withTimeoutOrNull(ROOM_ID_WAIT_MS) { rooms.states.first { channel in it } }?.let { rooms.id(channel) }
             if (id != null) {
                 channelRepo.rememberId(channel, id)
@@ -760,7 +763,7 @@ class ChatRepository(
      */
     suspend fun chattersIn(channel: String): ChatterList? {
         // Right after a start the page can open before the channel's ROOMSTATE.
-        val channelId = rooms.id(channel) ?: channelRepo.info.value[channel]?.id ?: return null
+        val channelId = rooms.id(channel) ?: channelRepo.idOf(channel) ?: return null
         return fetchChatters(channel, channelId)
     }
 

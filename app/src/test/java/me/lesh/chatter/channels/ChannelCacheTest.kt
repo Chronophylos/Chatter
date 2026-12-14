@@ -1,0 +1,77 @@
+package me.lesh.chatter.channels
+
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import me.lesh.chatter.net.AppJson
+import me.lesh.chatter.net.HelixApi
+import me.lesh.chatter.net.HelixStream
+import me.lesh.chatter.testing.MemoryStore
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The profile info of the last start, read while the login is restored rather than before it. */
+class ChannelCacheTest {
+    private val scope = TestScope(StandardTestDispatcher())
+    private val cached = listOf(
+        ChannelInfo("forsen", id = "22484632", displayName = "forsen", avatarUrl = "https://forsen.png"),
+        ChannelInfo("xqc", id = "71092938", displayName = "xQc", avatarUrl = "https://xqc.png"),
+    )
+    private val store = MemoryStore(
+        preferencesOf(
+            stringPreferencesKey("channels") to "forsen,xqc",
+            stringPreferencesKey("channel_info") to AppJson.encodeToString(cached),
+        )
+    )
+    private val channels = ChannelRepository(store, HelixApi(OkHttpClient()) { null }, scope)
+
+    init {
+        scope.advanceUntilIdle()
+    }
+
+    @After
+    fun stop() = scope.cancel()
+
+    @Test
+    fun liveStatusFromBeforeTheReadKeepsTheCachedProfile() {
+        channels.applyLive(listOf("xqc"), listOf(HelixStream(userLogin = "xqc", viewerCount = 50_000, title = "react")))
+        runBlocking { channels.loadCache() }
+        scope.advanceUntilIdle()
+
+        val xqc = channels.info.value.getValue("xqc")
+        assertEquals("71092938", xqc.id)
+        assertEquals("xQc", xqc.displayName)
+        assertEquals("https://xqc.png", xqc.avatarUrl)
+        assertTrue(xqc.isLive)
+        assertEquals(50_000, xqc.viewers)
+    }
+
+    @Test
+    fun anIdLearnedBeforeTheReadDoesNotDropTheRestOfTheCache() {
+        runBlocking { channels.rememberId("forsen", "1") }
+
+        val stored = runBlocking { store.data.first()[stringPreferencesKey("channel_info")]!! }
+        val byLogin = AppJson.decodeFromString<List<ChannelInfo>>(stored).associateBy { it.login }
+        assertEquals("1", byLogin.getValue("forsen").id)
+        assertEquals("71092938", byLogin.getValue("xqc").id)
+    }
+
+    @Test
+    fun readingTwiceKeepsWhatChangedInBetween() {
+        runBlocking {
+            channels.loadCache()
+            channels.rememberId("forsen", "1")
+            channels.loadCache()
+        }
+        scope.advanceUntilIdle()
+        assertEquals("1", channels.info.value.getValue("forsen").id)
+    }
+}
