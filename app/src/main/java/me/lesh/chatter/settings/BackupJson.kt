@@ -21,6 +21,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.chat.Bot
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 
 /**
@@ -43,6 +44,7 @@ abstract class OffList<E : Enum<E>>(private val all: List<E>) : KSerializer<Set<
     object Badges : OffList<BadgeProvider>(BadgeProvider.entries)
     object Emotes : OffList<EmoteProvider>(EmoteProvider.entries)
     object SpecialMessages : OffList<SpecialMessage>(SpecialMessage.entries)
+    object SiteIcons : OffList<SiteIconSource>(SiteIconSource.entries)
 }
 
 /**

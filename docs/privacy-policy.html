@@ -44,7 +44,7 @@
 <p class="lang"><a href="#deutsch">Auf Deutsch lesen →</a></p>
 
 <h1>Chatter — Privacy Policy</h1>
-<p class="sub">Last updated: 14 December 2026</p>
+<p class="sub">Last updated: 15 December 2026</p>
 
 <p>Chatter is an independent Twitch chat client for Android with public source code. There is no
 account with Chatter, and no analytics, crash reporting or advertising in the app. The one exception
@@ -217,6 +217,20 @@ Twitch access token except Twitch itself.</p>
         &ldquo;Show GIFs&rdquo; is on, and only for a message on your screen.</td>
   </tr>
   <tr>
+    <td>DuckDuckGo</td>
+    <td><code>icons.duckduckgo.com</code></td>
+    <td>The name of a site linked in chat, such as <code>github.com</code>, to show its icon in front
+        of the link. Only while &ldquo;Show site icons&rdquo; is on, which it is not until you turn it
+        on, and only for a message on your screen.</td>
+  </tr>
+  <tr>
+    <td>Google</td>
+    <td><code>t1.gstatic.com</code></td>
+    <td>The name of a site linked in chat whose icon DuckDuckGo does not have, such as
+        <code>instagram.com</code>, or of every linked site if you put Google first. Only while
+        &ldquo;Show site icons&rdquo; is on, and only for a message on your screen.</td>
+  </tr>
+  <tr>
     <td>Supibot, PotatBotat, ChronophylosBot, Fossabot, Moobot, Nightbot, StreamElements, Streamlabs</td>
     <td><code>supinic.com</code>, <code>api.potat.app</code>, <code>twitch.chronophylos.com</code>,
         <code>api.fossabot.com</code>, <code>api.moo.bot</code>, <code>api.nightbot.tv</code>,
@@ -289,6 +303,18 @@ Giphy that Twitch sent with the message is loaded. Giphy receives your device's 
 address of the GIF, which Twitch makes up and which can tell Giphy that the GIF was shown in Twitch
 chat; nothing about you is sent. With the switch off, while the battery saver is on, or while
 Chatter saves data, nothing is loaded and the GIF's title stays text you can tap.</p>
+
+<p><strong>Site icons in front of links.</strong> With &ldquo;Show site icons&rdquo; on (Settings
+&rarr; Browser, or during the setup after the first login), which it is not until you turn it on,
+a link in chat gets the small icon of its site in front. The icon is asked for from DuckDuckGo's
+icon service (<code>icons.duckduckgo.com</code>), and only for a site DuckDuckGo has no icon of from
+Google's (<code>t1.gstatic.com</code>). Under &ldquo;Icon providers&rdquo; you can put Google first
+or turn either off; a service you turn off is never asked. The icon is never asked for from the linked site itself,
+so a site linked in chat does not learn your device's IP address from it. The service receives
+your IP address and the name of the site, such as <code>github.com</code>, but not the rest of the
+link; nothing about you is sent. An icon is only asked for when its message is on your screen, and
+is cached on your device with the other pictures. While the battery saver is on, or while Chatter
+saves data, no icons are loaded.</p>
 
 <p><strong>Posts from X and Bluesky and videos from YouTube and Twitch linked in chat.</strong> Each site has its own switch under
 Settings &rarr; Link previews, and all are off until you turn them on. With one on,
@@ -415,7 +441,7 @@ Twitch Interactive, Inc.</p>
 <hr>
 
 <h1 id="deutsch">Chatter — Datenschutzerklärung</h1>
-<p class="sub">Zuletzt aktualisiert: 14. Dezember 2026</p>
+<p class="sub">Zuletzt aktualisiert: 15. Dezember 2026</p>
 
 <p>Chatter ist ein unabhängiger Twitch-Chat-Client für Android mit öffentlichem Quellcode. Es gibt
 kein Konto bei Chatter und in der App weder Analyse- noch Absturzberichte oder Werbung. Die einzige
@@ -597,6 +623,21 @@ und außer Twitch selbst erhält kein Dritter das Twitch-Token.</p>
         dem Bildschirm.</td>
   </tr>
   <tr>
+    <td>DuckDuckGo</td>
+    <td><code>icons.duckduckgo.com</code></td>
+    <td>Der Name einer im Chat verlinkten Website, etwa <code>github.com</code>, um ihr Icon vor dem
+        Link zu zeigen. Nur solange „Website-Icons anzeigen“ eingeschaltet ist, was es erst ist, wenn
+        du es einschaltest, und nur für eine Nachricht auf dem Bildschirm.</td>
+  </tr>
+  <tr>
+    <td>Google</td>
+    <td><code>t1.gstatic.com</code></td>
+    <td>Der Name einer im Chat verlinkten Website, von der DuckDuckGo kein Icon hat, etwa
+        <code>instagram.com</code>, oder jeder verlinkten Website, wenn du Google nach vorn stellst.
+        Nur solange „Website-Icons anzeigen“ eingeschaltet ist, und nur für eine Nachricht auf dem
+        Bildschirm.</td>
+  </tr>
+  <tr>
     <td>Supibot, PotatBotat, ChronophylosBot, Fossabot, Moobot, Nightbot, StreamElements, Streamlabs</td>
     <td><code>supinic.com</code>, <code>api.potat.app</code>, <code>twitch.chronophylos.com</code>,
         <code>api.fossabot.com</code>, <code>api.moo.bot</code>, <code>api.nightbot.tv</code>,
@@ -675,6 +716,18 @@ Giphy erhält die IP-Adresse des Geräts und die Adresse des GIFs, die Twitch er
 Giphy erkennen kann, dass das GIF im Twitch-Chat gezeigt wurde; nichts über dich wird gesendet. Ist
 der Schalter aus, der Akkusparmodus an oder spart Chatter Daten, wird nichts geladen, und der Titel
 des GIFs bleibt antippbarer Text.</p>
+
+<p><strong>Website-Icons vor Links.</strong> Ist &bdquo;Website-Icons anzeigen&ldquo; eingeschaltet
+(Einstellungen &rarr; Browser, oder bei der Einrichtung nach der ersten Anmeldung), was es erst ist,
+wenn du es einschaltest, bekommt ein Link im Chat das kleine Icon seiner Website davor. Das Icon wird
+beim Icon-Dienst von DuckDuckGo erfragt (<code>icons.duckduckgo.com</code>) und nur für eine Website,
+von der DuckDuckGo keins hat, bei dem von Google (<code>t1.gstatic.com</code>). Unter
+&bdquo;Icon-Anbieter&ldquo; kannst du Google nach vorn stellen oder einen der beiden ausschalten; ein
+ausgeschalteter Dienst wird nie gefragt. Die verlinkte Website selbst wird nie gefragt, sie erfährt also nicht die IP-Adresse deines
+Geräts. Der Dienst erhält deine IP-Adresse und den Namen der Website, etwa <code>github.com</code>,
+aber nicht den Rest des Links; nichts über dich wird gesendet. Ein Icon wird nur erfragt, wenn seine
+Nachricht auf dem Bildschirm ist, und mit den anderen Bildern auf dem Gerät zwischengespeichert. Ist
+der Akkusparmodus an oder spart Chatter Daten, werden keine Icons geladen.</p>
 
 <p><strong>Im Chat verlinkte Posts von X und Bluesky und Videos von YouTube und Twitch.</strong> Jede Seite hat ihren eigenen
 Schalter unter Einstellungen &rarr; Linkvorschauen, und alle sind aus, bis du sie

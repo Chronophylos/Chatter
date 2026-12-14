@@ -13,6 +13,7 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ImageLinks
 import me.lesh.chatter.chat.PostSite
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.ui.theme.NameColorPalette
 import kotlinx.coroutines.CoroutineScope
@@ -119,6 +120,15 @@ class SettingsRepository(
     suspend fun updatePostCard(site: PostSite, change: (PostCardSettings) -> PostCardSettings) =
         edit { p -> PostCardStore.write(p, site, change(PostCardStore.read(p, site))) }
     suspend fun setFullLinks(v: Boolean) = edit { it[FULL_LINKS] = v }
+    suspend fun setSiteIcons(v: Boolean) = edit { it[SITE_ICONS] = v }
+    suspend fun setSiteIconSource(source: SiteIconSource, on: Boolean) = edit { p ->
+        val off = siteIconSourcesOff(p[SITE_ICON_SOURCES_OFF])
+        p[SITE_ICON_SOURCES_OFF] = (if (on) off - source else off + source).joinToString(",") { it.name }
+    }
+    /** Moves [source] by [by] places in the order the icon services are asked in. */
+    suspend fun moveSiteIconSource(source: SiteIconSource, by: Int) = edit { p ->
+        p[SITE_ICON_ORDER] = SiteIconSource.move(siteIconOrder(p[SITE_ICON_ORDER]), source, by).joinToString(",") { it.name }
+    }
     suspend fun setLinksInApp(v: Boolean) = edit { it[LINKS_IN_APP] = v }
     suspend fun setPostsInTheirApp(v: Boolean) = edit { it[POSTS_IN_THEIR_APP] = v }
     suspend fun setLinksFullScreen(v: Boolean) = edit { it[LINKS_FULL_SCREEN] = v }

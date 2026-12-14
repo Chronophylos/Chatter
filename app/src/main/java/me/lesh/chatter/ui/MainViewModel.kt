@@ -36,6 +36,7 @@ import me.lesh.chatter.chat.ChatterList
 import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.LowTrust
 import me.lesh.chatter.chat.ChatStatus
@@ -1597,6 +1598,9 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setBlurNsfwPosts(v: Boolean) = saveSetting { setBlurNsfwPosts(v) }
     fun updatePostCard(site: PostSite, change: (PostCardSettings) -> PostCardSettings) = saveSetting { updatePostCard(site, change) }
     fun setFullLinks(v: Boolean) = saveSetting { setFullLinks(v) }
+    fun setSiteIcons(v: Boolean) = saveSetting { setSiteIcons(v) }
+    fun setSiteIconSource(source: SiteIconSource, on: Boolean) = saveSetting { setSiteIconSource(source, on) }
+    fun moveSiteIconSource(source: SiteIconSource, by: Int) = saveSetting { moveSiteIconSource(source, by) }
     fun setUserCardAttachments(v: Boolean) = saveSetting { setUserCardAttachments(v) }
 
     /** Turns whatever was pasted into bare hosts. */

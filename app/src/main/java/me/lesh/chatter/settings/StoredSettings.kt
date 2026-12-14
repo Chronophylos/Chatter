@@ -11,6 +11,7 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ImageLinks
 import me.lesh.chatter.chat.PostSite
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.ui.theme.NameColorPalette
 import me.lesh.chatter.upload.PresetUploader
@@ -70,6 +71,9 @@ internal object StoredSettings {
         blurNsfwPosts = p[BLUR_NSFW_POSTS] ?: true,
         postCards = PostSite.entries.associateWith { PostCardStore.read(p, it) },
         fullLinks = p[FULL_LINKS] ?: false,
+        siteIcons = p[SITE_ICONS] ?: false,
+        siteIconSources = SiteIconSource.entries.toSet() - siteIconSourcesOff(p[SITE_ICON_SOURCES_OFF]),
+        siteIconOrder = siteIconOrder(p[SITE_ICON_ORDER]),
         linksInApp = p[LINKS_IN_APP] ?: true,
         postsInTheirApp = p[POSTS_IN_THEIR_APP] ?: true,
         linksFullScreen = p[LINKS_FULL_SCREEN] ?: false,
@@ -147,6 +151,9 @@ internal object StoredSettings {
         p[BLUR_NSFW_POSTS] = s.blurNsfwPosts
         PostSite.entries.forEach { PostCardStore.write(p, it, s.postCard(it)) }
         p[FULL_LINKS] = s.fullLinks
+        p[SITE_ICONS] = s.siteIcons
+        p[SITE_ICON_SOURCES_OFF] = (SiteIconSource.entries - s.siteIconSources).joinToString(",") { it.name }
+        p[SITE_ICON_ORDER] = SiteIconSource.ordered(s.siteIconOrder).joinToString(",") { it.name }
         p[LINKS_IN_APP] = s.linksInApp
         p[POSTS_IN_THEIR_APP] = s.postsInTheirApp
         p[LINKS_FULL_SCREEN] = s.linksFullScreen
@@ -204,6 +211,13 @@ internal object StoredSettings {
     /** The bots turned off, so that one Chatter learns later starts turned on. */
     fun botCommandsOff(raw: String?): Set<Bot> =
         raw.orEmpty().split(',').mapNotNull { v -> Bot.entries.firstOrNull { it.name == v } }.toSet()
+
+    /** The icon services turned off, so that one Chatter learns later starts turned on. */
+    fun siteIconSourcesOff(raw: String?): Set<SiteIconSource> =
+        raw.orEmpty().split(',').mapNotNull { v -> SiteIconSource.entries.firstOrNull { it.name == v } }.toSet()
+
+    fun siteIconOrder(raw: String?): List<SiteIconSource> =
+        SiteIconSource.ordered(raw.orEmpty().split(',').mapNotNull { v -> SiteIconSource.entries.firstOrNull { it.name == v } })
 
     fun postSites(raw: String?): Set<PostSite> =
         raw.orEmpty().split(',').mapNotNull { v -> PostSite.entries.firstOrNull { it.name == v } }.toSet()
@@ -274,6 +288,9 @@ internal object StoredSettings {
     val POST_SITES = stringPreferencesKey("post_sites")
     val BLUR_NSFW_POSTS = booleanPreferencesKey("blur_nsfw_posts")
     val FULL_LINKS = booleanPreferencesKey("full_links")
+    val SITE_ICONS = booleanPreferencesKey("site_icons")
+    val SITE_ICON_SOURCES_OFF = stringPreferencesKey("site_icon_sources_off")
+    val SITE_ICON_ORDER = stringPreferencesKey("site_icon_order")
     val LINKS_IN_APP = booleanPreferencesKey("links_in_app")
     val POSTS_IN_THEIR_APP = booleanPreferencesKey("posts_in_their_app")
     val LINKS_FULL_SCREEN = booleanPreferencesKey("links_full_screen")

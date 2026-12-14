@@ -676,6 +676,13 @@
     <string name="settings_posts_in_their_app_hint">For links to X, Bluesky, YouTube and Twitch</string>
     <string name="settings_full_links">Show links in full</string>
     <string name="settings_full_links_hint">Otherwise long links are shortened</string>
+    <string name="settings_site_icons">Show site icons</string>
+    <string name="settings_site_icons_hint">A small icon of the site in front of each link</string>
+    <string name="search_also_favicon">Favicon</string>
+    <string name="settings_site_icon_sources">Icon providers</string>
+    <string name="settings_site_icon_sources_hint">The top one is asked first. Drag to sort.</string>
+    <string name="settings_site_icons_duckduckgo">DuckDuckGo</string>
+    <string name="settings_site_icons_google">Google</string>
     <string name="settings_media_note">Battery saver turns off linked images and GIFs</string>
     <string name="settings_group_mobile_data">Mobile data</string>
     <string name="settings_mobile_data">Images, emotes &amp; previews</string>

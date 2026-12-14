@@ -3,6 +3,7 @@ package me.lesh.chatter.ui.chat
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
+import android.util.LruCache
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,10 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,13 +44,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onPlaced
@@ -74,6 +90,11 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.transformations
+import coil3.network.HttpException
 import kotlinx.coroutines.delay
 import me.lesh.chatter.R
 import me.lesh.chatter.badges.Badge
@@ -89,6 +110,9 @@ import me.lesh.chatter.settings.DeletedMessages
 import me.lesh.chatter.settings.SpecialMessage
 
 private const val BADGE_EM = 1.35f
+/** Height of a site icon in front of a link, a little taller than the letters. */
+private const val SITE_ICON_EM = 1.1f
+private val SITE_ICON_CORNER = 3.dp
 /** How strongly a rule's highlight color tints the background. */
 private const val HIGHLIGHT_ALPHA = 0.2f
 /**
@@ -321,7 +345,9 @@ fun MessageRow(
             val paint = item.paint?.takeIf { style.paints && built.nameRange != null }
             val uriHandler = LocalUriHandler.current
             val textLayout = remember { TextLayoutHolder() }
-            val linkTaps = if (!selectable) Modifier else Modifier.openLinksOnTap(built.text, textLayout, uriHandler::openUri)
+            val glyphColor = if (style.dark) MaterialTheme.colorScheme.onSurface.toArgb() else null
+            val lineModifier = (if (!selectable) Modifier else Modifier.openLinksOnTap(built.text, textLayout, uriHandler::openUri))
+                .siteIcons(rememberSiteIconPictures(built.siteIcons, imageLoader, glyphColor), textLayout, style.fontSize.sp)
             if (paint == null) {
                 Text(
                     text = built.text,
@@ -329,10 +355,10 @@ fun MessageRow(
                     fontSize = style.fontSize.sp,
                     lineHeight = lineHeight,
                     onTextLayout = { textLayout.result = it },
-                    modifier = linkTaps,
+                    modifier = lineModifier,
                 )
             } else {
-                PaintedLine(built, paint, inlineContent, rowStyle, lineHeight, imageLoader, linkTaps, onTextLayout = { textLayout.result = it })
+                PaintedLine(built, paint, inlineContent, rowStyle, lineHeight, imageLoader, lineModifier, onTextLayout = { textLayout.result = it })
             }
         }
         if ((built.images.isNotEmpty() || built.gifs.isNotEmpty()) && bodyShown) {
@@ -531,6 +557,82 @@ internal fun linkText(url: String, style: ChatStyle, title: String? = null) = bu
         append(title ?: LinkText.display(url, style.shortLinks))
     }
 }
+
+/**
+ * Icon URLs that answered with an error, such as a 404. That answer is not cached, so without this
+ * every row with such a link would ask again. Bounded: a few hundred short URLs.
+ */
+private val missingSiteIcons = LruCache<String, Unit>(256)
+
+/** A site's icon as it loads, and whether no service has one. */
+private class SiteIconPicture(val painter: Painter, val missing: State<Boolean>)
+
+/**
+ * The first of [urls] that has an icon: a service that answers with an error passes on to the
+ * next. [glyphColor]: what a dark glyph is drawn in, on a dark chat; see [DarkGlyphs].
+ */
+@Composable
+private fun rememberSiteIcon(urls: List<String>, loader: ImageLoader, glyphColor: Int?): SiteIconPicture {
+    val asking = remember(urls) { mutableStateOf(urls.firstOrNull { missingSiteIcons.get(it) == null }) }
+    val missing = remember(urls) { derivedStateOf { asking.value == null } }
+    val context = LocalPlatformContext.current
+    val request = remember(asking.value, glyphColor) {
+        asking.value?.let { url ->
+            ImageRequest.Builder(context).data(url).apply { glyphColor?.let { transformations(DarkGlyphs.Lighten(it)) } }.build()
+        }
+    }
+    val painter = rememberAsyncImagePainter(
+        model = request,
+        imageLoader = loader,
+        // Only an answer counts; without a connection the icon is asked for again later.
+        onError = { error ->
+            val url = error.result.request.data as? String
+            if (error.result.throwable is HttpException && url != null && url == asking.value) {
+                missingSiteIcons.put(url, Unit)
+                asking.value = urls.getOrNull(urls.indexOf(url) + 1)
+            }
+        },
+    )
+    return remember(painter, missing) { SiteIconPicture(painter, missing) }
+}
+
+/** The [BuiltLine.siteIcons] of a line with their pictures, in the same order. */
+private class SiteIconPictures(val icons: List<SiteIconAt>, val pictures: List<SiteIconPicture>, val linkSign: Painter)
+
+/** Null for a line without site icons. */
+@Composable
+private fun rememberSiteIconPictures(icons: List<SiteIconAt>, loader: ImageLoader, glyphColor: Int?): SiteIconPictures? {
+    if (icons.isEmpty()) return null
+    val pictures = icons.mapIndexed { i, icon -> key(i, icon.urls) { rememberSiteIcon(icon.urls, loader, glyphColor) } }
+    val linkSign = rememberVectorPainter(ImageVector.vectorResource(R.drawable.ic_link))
+    return SiteIconPictures(icons, pictures, linkSign)
+}
+
+/**
+ * Draws a line's site icons over the spaces kept for them, once [layout] knows where those are. A
+ * site without an icon gets the link sign in its link's color.
+ */
+private fun Modifier.siteIcons(icons: SiteIconPictures?, layout: TextLayoutHolder, fontSize: TextUnit): Modifier =
+    if (icons == null) this else drawWithContent {
+        drawContent()
+        val result = layout.result ?: return@drawWithContent
+        val side = (fontSize * SITE_ICON_EM).toPx()
+        val corner = CornerRadius(SITE_ICON_CORNER.toPx())
+        val iconSize = Size(side, side)
+        val clip = Path().apply { addRoundRect(RoundRect(0f, 0f, side, side, corner)) }
+        icons.icons.forEachIndexed { i, icon ->
+            if (icon.offset >= result.layoutInput.text.length) return@forEachIndexed
+            val box = result.getBoundingBox(icon.offset)
+            translate(box.left, box.center.y - side / 2) {
+                val picture = icons.pictures[i]
+                if (picture.missing.value) {
+                    with(icons.linkSign) { draw(Size(side, side), colorFilter = ColorFilter.tint(icon.fallbackTint)) }
+                    return@translate
+                }
+                clipPath(clip) { with(picture.painter) { draw(iconSize) } }
+            }
+        }
+    }
 
 /** What a badge in a line does when touched; kept stable so the inline content is not rebuilt. */
 private class BadgeGestures(val onTap: () -> Unit, val onHold: (Badge) -> Unit, val tapLabel: String?, val holdLabel: String?)
