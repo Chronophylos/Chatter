@@ -1,0 +1,1 @@
+patch: Show earlier messages sooner when opening the app logged in, without waiting for the viewer list

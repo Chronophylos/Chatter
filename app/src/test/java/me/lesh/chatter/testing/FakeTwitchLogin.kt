@@ -64,7 +64,7 @@ class FakeTwitchLogin(private val answer: (Request) -> String? = { null }) {
 }
 
 /** Stands in for the Android Keystore, which the JVM has none of. */
-private object FakeKeystore {
+internal object FakeKeystore {
     private const val NAME = "AndroidKeyStore"
 
     fun install() {

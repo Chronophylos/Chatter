@@ -756,7 +756,9 @@ class ChatRepository(
             rooms.setId(channel, id)
             loadEmotesAndBadges(id)
         } ?: return false
-        fetchChatters(channel, id)
+        // Only for name suggestions, and Twitch refuses it where the user is no mod: neither the
+        // history nor the next group of channels waits for it.
+        scope.launch { fetchChatters(channel, id) }
         // With kept emotes only the badges are waited for, and only briefly.
         withTimeoutOrNull(if (kept) BADGES_BEFORE_HISTORY_MS else EMOTES_BEFORE_HISTORY_MS) { listLoad.join() }
         return true
@@ -803,7 +805,10 @@ class ChatRepository(
         }
         val names = fetched.users.associate { it.userLogin.lowercase() to it.userName.ifEmpty { it.userLogin } }
         withContext(worker) {
-            if (channel in joinedChannels) chatterRegistry.setPresent(channel, names)
+            // The list is what this account may see: after a switch or logout it is not kept.
+            if (channel in joinedChannels && auth.account?.userId == account.userId) {
+                chatterRegistry.setPresent(channel, names)
+            }
         }
         return ChatterList(names.map { (login, name) -> ChatterList.Entry(login, name) }, fetched.total)
     }

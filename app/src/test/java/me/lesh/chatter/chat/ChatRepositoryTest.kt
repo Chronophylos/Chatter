@@ -28,11 +28,13 @@ import me.lesh.chatter.net.ThirdPartyApi
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.stats.TalkedTo
 import me.lesh.chatter.stats.UsedEmote
+import me.lesh.chatter.testing.FakeKeystore
 import me.lesh.chatter.testing.MemoryStore
 import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
@@ -63,8 +65,13 @@ class ChatRepositoryTest {
 
     private var historyFails = false
 
+    /** The channel ids asked for Twitch's chatter list. */
+    private val chatterRequests = mutableListOf<String>()
+
+    private val requests = RightHere()
+
     private val http = OkHttpClient.Builder()
-        .dispatcher(Dispatcher(RightHere()))
+        .dispatcher(Dispatcher(requests))
         .addInterceptor { chain ->
             val url = chain.request().url
             val isHistory = url.host == "recent-messages.robotty.de"
@@ -73,18 +80,36 @@ class ChatRepositoryTest {
                 historyAskedAt[url.pathSegments.last()] = scope.currentTime
             }
             if (url.encodedPath == "/helix/users") userRequests += url.queryParameterValues("login").filterNotNull()
+            if (url.encodedPath == "/helix/chat/chatters") chatterRequests += url.queryParameter("broadcaster_id").orEmpty()
             val forsenBttv = url.host == "api.betterttv.net" && url.pathSegments.last() == FORSEN_ID
             val failing = isHistory && historyFails || forsenBttv && forsenBttvFailures-- > 0
+            val body = when {
+                isHistory -> """{"messages":[]}"""
+                url.encodedPath == "/oauth2/validate" ->
+                    """{"login":"mod","user_id":"9","scopes":["moderator:read:chatters"]}"""
+                else -> ""
+            }
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("")
-                .code(if (failing) 503 else if (isHistory) 200 else 404)
-                .body((if (isHistory) """{"messages":[]}""" else "").toResponseBody("application/json".toMediaType()))
+                .code(if (failing) 503 else if (body.isEmpty()) 404 else 200)
+                .body(body.toResponseBody("application/json".toMediaType()))
                 .build()
         }
         .build()
 
-    /** Runs each request where it is made, so the test's clock covers it. */
+    /**
+     * Runs each request where it is made, so the test's clock covers it. Requests matching [hold]
+     * are kept unanswered instead, as from a server that is slow to answer.
+     */
     private class RightHere : AbstractExecutorService() {
-        override fun execute(command: Runnable) = command.run()
+        var hold: (Request) -> Boolean = { false }
+        val held = mutableListOf<Request>()
+
+        // OkHttp hands its executor its own call type, which only tells its request by reflection.
+        override fun execute(command: Runnable) {
+            val request = runCatching { command.javaClass.getMethod("getRequest").invoke(command) as Request }.getOrNull()
+            if (request != null && hold(request)) held += request else command.run()
+        }
+
         override fun shutdown() = Unit
         override fun shutdownNow(): List<Runnable> = emptyList()
         override fun isShutdown() = false
@@ -120,7 +145,7 @@ class ChatRepositoryTest {
     // A token, so a request for ids would go out and be seen.
     private val helix = HelixApi(http) { "token" }
     private val thirdParty = ThirdPartyApi(http)
-    private val auth = AuthRepository(MemoryStore(), http)
+    private val auth: AuthRepository = AuthRepository(MemoryStore(), http).also { it.helix = helix }
     private val emotes = EmoteRepository(helix, thirdParty)
     private val badges = BadgeRepository(helix, thirdParty, ChatterApi(http), supporterTitle = { "" }, contributorTitle = { "" })
     private val blocked = BlockedUsersRepository(helix, scope)
@@ -128,7 +153,7 @@ class ChatRepositoryTest {
         MemoryStore(
             preferencesOf(
                 stringPreferencesKey("channels") to "forsen,xqc",
-                stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"$FORSEN_ID"},{"login":"xqc","id":"71092938"}]""",
+                stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"$FORSEN_ID"},{"login":"xqc","id":"$XQC_ID"}]""",
             )
         ),
         helix, scope,
@@ -144,7 +169,10 @@ class ChatRepositoryTest {
     )
 
     @Before
-    fun start() = chat.start()
+    fun start() {
+        FakeKeystore.install()
+        chat.start()
+    }
 
     @After
     fun stop() = scope.cancel()
@@ -185,6 +213,28 @@ class ChatRepositoryTest {
         historyRequests.clear()
         what()
         return historyRequests.sorted()
+    }
+
+    /** As AppContainer does when a moderator logs in, whose login may list chatters. */
+    private fun logInAsMod() {
+        runBlocking { auth.addToken("token").getOrThrow() }
+        chat.resync()
+        connect()
+    }
+
+    @Test
+    fun aChatterListThatDoesNotAnswerHoldsUpNoHistory() {
+        requests.hold = { it.url.encodedPath == "/helix/chat/chatters" }
+        val shownAt = historyShownAt("forsen")
+        logInAsMod()
+        assertEquals(listOf(FORSEN_ID, XQC_ID), requests.held.mapNotNull { it.url.queryParameter("broadcaster_id") }.sorted())
+        assertEquals(0L, shownAt())
+    }
+
+    @Test
+    fun aRefusedChatterListStillLoadsTheHistory() {
+        assertEquals(listOf("forsen", "xqc"), historyRequestsDuring { logInAsMod() })
+        assertEquals(listOf(FORSEN_ID, XQC_ID), chatterRequests.sorted())
     }
 
     @Test
@@ -260,5 +310,6 @@ class ChatRepositoryTest {
 
     private companion object {
         const val FORSEN_ID = "22484632"
+        const val XQC_ID = "71092938"
     }
 }
