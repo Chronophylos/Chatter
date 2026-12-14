@@ -1,5 +1,6 @@
 package me.lesh.chatter.emotes
 
+import me.lesh.chatter.storage.KeptLists
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -11,7 +12,7 @@ import java.util.zip.GZIPOutputStream
  * One small gzip file per scope: "global" or a Twitch channel id. A channel with a few hundred
  * emotes takes a few kilobytes. The lists can be downloaded again, so they live in the cache folder.
  */
-class EmoteListFiles(private val folder: File) {
+class EmoteListFiles(private val folder: File) : KeptLists {
     internal fun read(scope: String): ProviderEmotes? {
         val file = file(scope) ?: return null
         return runCatching {
@@ -35,11 +36,9 @@ class EmoteListFiles(private val folder: File) {
         file(scope)?.delete()
     }
 
-    /** Bytes on disk, for the storage page. */
-    fun size(): Long = folder.listFiles()?.sumOf { it.length() } ?: 0L
+    override fun size(): Long = folder.listFiles()?.sumOf { it.length() } ?: 0L
 
-
-    fun clear() {
+    override fun clear() {
         folder.deleteRecursively()
     }
 
