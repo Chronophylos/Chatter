@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -107,6 +108,8 @@ class ChatRepository(
     onWrote: (userId: String, channelId: String) -> Unit,
     /** Injected for tests. */
     private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    /** Injected for tests. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /** The messages and how they reach the screen. */
@@ -712,9 +715,10 @@ class ChatRepository(
     }
 
     /**
-     * Emotes and badges first, then history, so old messages render with emotes. But only for a
-     * moment: an unreachable provider does not refuse, it times out, which once meant twenty
-     * seconds of empty channel. Emotes that arrive later are put into the messages afterwards.
+     * Emotes and badges first, then history, so old messages render with emotes. The history
+     * downloads meanwhile; only putting it in waits, and only for a moment: an unreachable provider
+     * does not refuse, it times out, which once meant twenty seconds of empty channel. Emotes that
+     * arrive later are put into the messages afterwards.
      */
     private suspend fun loadChannelData(channel: String, foundId: String?) {
         try {
@@ -723,25 +727,39 @@ class ChatRepository(
             // ROOMSTATE; without the id its history would come before its emotes.
             val id = rooms.id(channel) ?: channelRepo.idOf(channel) ?: foundId
                 ?: withTimeoutOrNull(ROOM_ID_WAIT_MS) { rooms.states.first { channel in it } }?.let { rooms.id(channel) }
-            if (id != null) {
-                channelRepo.rememberId(channel, id)
-                // The emotes of the last start: messages can show right away.
-                val kept = withContext(Dispatchers.IO) { emotes.restoreChannel(id) }
-                if (kept) withContext(worker) { release(channel) }
-                val listLoad = withContext(worker) {
-                    if (channel !in joinedChannels) return@withContext null
-                    rooms.setId(channel, id)
-                    loadEmotesAndBadges(id)
-                } ?: return
-                fetchChatters(channel, id)
-                // With kept emotes only the badges are waited for, and only briefly.
-                withTimeoutOrNull(if (kept) BADGES_BEFORE_HISTORY_MS else EMOTES_BEFORE_HISTORY_MS) { listLoad.join() }
+            coroutineScope {
+                val history = if (settings.value.loadHistory) async { requestHistory(channel) } else null
+                if (id != null && !awaitChannelLists(channel, id)) {
+                    history?.cancel()
+                    return@coroutineScope
+                }
+                withContext(worker) { release(channel) }
+                history?.await()?.let { withContext(worker) { mergeHistory(channel, it, missedOnly = false) } }
             }
-            withContext(worker) { release(channel) }
-            loadHistory(channel)
         } finally {
             withContext(NonCancellable + worker) { release(channel) }
+            _historyLoading.update { it - channel }
         }
+    }
+
+    /**
+     * Starts loading [channel]'s emotes and badges and waits a moment for them, so the history does
+     * not make the chat jump when they arrive. False when the channel was left meanwhile.
+     */
+    private suspend fun awaitChannelLists(channel: String, id: String): Boolean {
+        channelRepo.rememberId(channel, id)
+        // The emotes of the last start: messages can show right away.
+        val kept = withContext(io) { emotes.restoreChannel(id) }
+        if (kept) withContext(worker) { release(channel) }
+        val listLoad = withContext(worker) {
+            if (channel !in joinedChannels) return@withContext null
+            rooms.setId(channel, id)
+            loadEmotesAndBadges(id)
+        } ?: return false
+        fetchChatters(channel, id)
+        // With kept emotes only the badges are waited for, and only briefly.
+        withTimeoutOrNull(if (kept) BADGES_BEFORE_HISTORY_MS else EMOTES_BEFORE_HISTORY_MS) { listLoad.join() }
+        return true
     }
 
     /** Lets the messages [held] for [channel] through, in the order they came. Worker only. */
@@ -795,22 +813,25 @@ class ChatRepository(
 
     /**
      * Loads recent messages from the recent-messages service and merges them by time. The gap after
-     * a reconnect is up to [missed].
-     *
-     * The service is often unavailable, and an empty channel looks broken, so a failed first load is
-     * reported to [historyFailed] and tried again on the next connect. [announceHistory] put the
-     * channel into [historyLoading]; it leaves it here, however the load ends.
+     * a reconnect is up to [missed]. [announceHistory] put the channel into [historyLoading]; it
+     * leaves it here, however the load ends.
      */
     private suspend fun loadHistory(channel: String) {
         try {
-            fetchHistory(channel)
+            if (!settings.value.loadHistory) return
+            val lines = requestHistory(channel) ?: return
+            withContext(worker) { mergeHistory(channel, lines, missedOnly = false) }
         } finally {
             _historyLoading.update { it - channel }
         }
     }
 
-    private suspend fun fetchHistory(channel: String) {
-        if (!settings.value.loadHistory) return
+    /**
+     * The recent messages of [channel], or null when the service failed. It is often unavailable,
+     * and an empty channel looks broken, so a failure is reported to [historyFailed] and tried again
+     * on the next connect.
+     */
+    private suspend fun requestHistory(channel: String): List<String>? {
         val lines = try {
             thirdParty.recentMessages(channel, MissedMessages.FIRST_LOAD).messages
         } catch (e: Exception) {
@@ -820,10 +841,10 @@ class ChatRepository(
                 historyMissing.add(channel)
                 _historyFailed.tryEmit(channel)
             }
-            return
+            return null
         }
         historyMissing.remove(channel)
-        withContext(worker) { mergeHistory(channel, lines, missedOnly = false) }
+        return lines
     }
 
     /**

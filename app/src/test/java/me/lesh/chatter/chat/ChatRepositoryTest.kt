@@ -7,10 +7,13 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import me.lesh.chatter.auth.AuthRepository
 import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.channels.BlockedUsersRepository
@@ -34,6 +37,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.AbstractExecutorService
@@ -51,15 +55,28 @@ class ChatRepositoryTest {
     /** Logins asked for at Twitch's users endpoint, which the ids of the last start make unneeded. */
     private val userRequests = mutableListOf<String>()
 
+    /** When each channel's history was asked for, in the test's time. */
+    private val historyAskedAt = mutableMapOf<String, Long>()
+
+    /** How many more times BTTV fails with a 503 for forsen's emotes; its retries wait in between. */
+    private var forsenBttvFailures = 0
+
+    private var historyFails = false
+
     private val http = OkHttpClient.Builder()
         .dispatcher(Dispatcher(RightHere()))
         .addInterceptor { chain ->
             val url = chain.request().url
             val isHistory = url.host == "recent-messages.robotty.de"
-            if (isHistory) historyRequests += url.pathSegments.last()
+            if (isHistory) {
+                historyRequests += url.pathSegments.last()
+                historyAskedAt[url.pathSegments.last()] = scope.currentTime
+            }
             if (url.encodedPath == "/helix/users") userRequests += url.queryParameterValues("login").filterNotNull()
+            val forsenBttv = url.host == "api.betterttv.net" && url.pathSegments.last() == FORSEN_ID
+            val failing = isHistory && historyFails || forsenBttv && forsenBttvFailures-- > 0
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).message("")
-                .code(if (isHistory) 200 else 404)
+                .code(if (failing) 503 else if (isHistory) 200 else 404)
                 .body((if (isHistory) """{"messages":[]}""" else "").toResponseBody("application/json".toMediaType()))
                 .build()
         }
@@ -107,20 +124,23 @@ class ChatRepositoryTest {
     private val emotes = EmoteRepository(helix, thirdParty)
     private val badges = BadgeRepository(helix, thirdParty, ChatterApi(http), supporterTitle = { "" }, contributorTitle = { "" })
     private val blocked = BlockedUsersRepository(helix, scope)
+    private val channels = ChannelRepository(
+        MemoryStore(
+            preferencesOf(
+                stringPreferencesKey("channels") to "forsen,xqc",
+                stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"$FORSEN_ID"},{"login":"xqc","id":"71092938"}]""",
+            )
+        ),
+        helix, scope,
+    )
+    private val settings = MutableStateFlow(Settings())
     private val chat = ChatRepository(
         context, connection, MessageBuilder(emotes, badges), emotes, badges, CheermoteRepository(helix),
-        ChannelRepository(
-            MemoryStore(
-                preferencesOf(
-                    stringPreferencesKey("channels") to "forsen,xqc",
-                    stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"22484632"},{"login":"xqc","id":"71092938"}]""",
-                )
-            ),
-            helix, scope,
-        ),
+        channels,
         thirdParty, helix, auth, CommandExecutor(context, helix, auth, WhisperSender(context, helix, auth), blocked), notices,
         { _, _ -> null }, NoHoldNotices, ChatterRegistry(), blocked, stats,
-        MutableStateFlow(emptyList()), MutableStateFlow(Settings()), emptyFlow(), scope, onWrote = { _, _ -> }, worker = dispatcher,
+        MutableStateFlow(emptyList()), settings, emptyFlow(), scope, onWrote = { _, _ -> },
+        worker = dispatcher, io = dispatcher,
     )
 
     @Before
@@ -148,6 +168,17 @@ class ChatRepositoryTest {
         connection.state.value = ConnectionState.Disconnected
         chat.reset()
         scope.advanceUntilIdle()
+    }
+
+    /** When [channel]'s history pill goes away again after a first load: the history is in by then. */
+    private fun historyShownAt(channel: String): () -> Long? {
+        var shownAt: Long? = null
+        scope.launch {
+            chat.historyLoading.first { channel in it }
+            chat.historyLoading.first { channel !in it }
+            shownAt = scope.currentTime
+        }
+        return { shownAt }
     }
 
     private fun historyRequestsDuring(what: () -> Unit): List<String> {
@@ -187,5 +218,47 @@ class ChatRepositoryTest {
     fun aLoginReadBeforeTheCacheStillUsesTheCachedIds() {
         logIn()
         assertEquals(emptyList<String>(), userRequests)
+    }
+
+    @Test
+    fun theHistoryIsAskedForWhileTheEmotesLoadAndGoesInAfterThem() {
+        forsenBttvFailures = 1
+        val shownAt = historyShownAt("forsen")
+        logIn()
+        assertEquals(0L, historyAskedAt["forsen"])
+        // BTTV answers on its second try, a second or so later.
+        val shown = shownAt()!!
+        assertTrue("history went in at $shown ms", shown in 1_000L until 3_000L)
+    }
+
+    @Test
+    fun theHistoryWaitsForSlowEmotesNoLongerThanThreeSeconds() {
+        forsenBttvFailures = Int.MAX_VALUE
+        val shownAt = historyShownAt("forsen")
+        logIn()
+        assertEquals(0L, historyAskedAt["forsen"])
+        assertEquals(3_000L, shownAt())
+    }
+
+    @Test
+    fun aFailedHistoryIsReportedOnceTheEmotesWereWaitedFor() {
+        historyFails = true
+        val failed = mutableListOf<String>()
+        scope.launch { chat.historyFailed.collect { failed += it } }
+        logIn()
+        // Once on the first load, and once more as the connection comes up.
+        assertEquals(setOf("forsen", "xqc"), failed.toSet())
+        assertEquals(emptySet<String>(), chat.historyLoading.value)
+    }
+
+    @Test
+    fun noHistoryIsAskedForWhenItIsSwitchedOff() {
+        settings.value = Settings(loadHistory = false)
+        assertEquals(emptyList<String>(), historyRequestsDuring { logIn() })
+        assertEquals(emptySet<String>(), chat.historyLoading.value)
+    }
+
+    private companion object {
+        const val FORSEN_ID = "22484632"
     }
 }
