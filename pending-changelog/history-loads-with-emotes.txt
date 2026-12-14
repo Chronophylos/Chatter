@@ -1,0 +1,1 @@
+patch: Show the recent messages of a channel sooner after opening it
