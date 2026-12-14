@@ -72,6 +72,8 @@ class BadgeRepository(
     private val ffzRoomFromEmotes: () -> Boolean = { false },
     /** Keeps the 7TV badges and paints between starts; null keeps none. */
     private val cosmeticsFile: SevenTvCosmeticsFile? = null,
+    /** Keeps Twitch's badge lists between starts; null keeps none. */
+    private val twitchFiles: TwitchBadgeFiles? = null,
     /** Whether the phone reaches the internet. Without it a failed fetch says nothing about the provider. */
     private val online: () -> Boolean = { true },
     /** Injected for tests. */
@@ -81,6 +83,16 @@ class BadgeRepository(
     private val channels = ConcurrentHashMap<String, Map<String, Badge>>()
     private val channelLock = Any()
     private val channelLifetimes = HashMap<String, Any>()
+
+    /** When Twitch sent [global] and each of [channels], epoch ms, also in an earlier run; see [fresh]. */
+    @Volatile private var globalLoadedAt: Long? = null
+    private val channelLoadedAt = ConcurrentHashMap<String, Long>()
+
+    /** Channels whose badges are being asked for, so a retry does not ask a second time. */
+    private val fetchingChannels = ConcurrentHashMap.newKeySet<String>()
+
+    /** One channel file is written at a time; taken before [channelLock], never within it. */
+    private val twitchFileLock = Any()
 
     /** Third-party badges by Twitch user id; a user can have several. */
     @Volatile private var thirdPartyBadges: Map<String, List<Badge>> = emptyMap()
@@ -300,16 +312,26 @@ class BadgeRepository(
 
     fun keptCosmeticsSize(): Long = cosmeticsFile?.size() ?: 0L
 
-    /** False if Twitch was asked and did not answer. */
+    /**
+     * False if Twitch was asked and did not answer. The list of the last start shows meanwhile, and
+     * while it is [fresh] Twitch is not asked at all.
+     */
     suspend fun loadGlobal(): Boolean {
-        if (global.isNotEmpty()) return true
+        if (global.isEmpty()) restoreGlobal()
+        if (global.isNotEmpty() && fresh(globalLoadedAt)) {
+            globalAnswered = true
+            return true
+        }
         val result = runCatchingCancellable { helix.globalBadges() }
             .onSuccess {
                 val loaded = it.toMap()
                 val changed = global != loaded
+                val at = now()
                 global = loaded
+                globalLoadedAt = at
                 trouble.reachable(ServiceTrouble.TWITCH)
                 if (changed) changes.changed()
+                twitchFiles?.write(TwitchBadgeFiles.GLOBAL, loaded, at)
             }
             .onFailure {
                 if (it !is NotLoggedInException) trouble.report(ServiceTrouble.TWITCH)
@@ -321,6 +343,20 @@ class BadgeRepository(
 
     /** Without a login Twitch is not even asked. */
     private fun Result<*>.answeredOrNotAsked() = isSuccess || exceptionOrNull() is NotLoggedInException
+
+    private fun restoreGlobal() {
+        val kept = twitchFiles?.read(TwitchBadgeFiles.GLOBAL) ?: return
+        global = kept.badges
+        globalLoadedAt = kept.loadedAt
+        // For messages already there.
+        changes.changed()
+    }
+
+    /**
+     * Whether a list Twitch sent at [loadedAt] is recent enough not to ask again. Badges rarely
+     * change; a channel's new sub badge shows within [TWITCH_FRESH_MS], or at once on a reload.
+     */
+    private fun fresh(loadedAt: Long?): Boolean = loadedAt != null && now() - loadedAt in 0 until TWITCH_FRESH_MS
 
     suspend fun loadChannel(channelId: String) {
         loadChannel(channelId, expectedLifetime = null)
@@ -345,36 +381,90 @@ class BadgeRepository(
                 .onSuccess { room -> if (synchronized(channelLock) { channelLifetimes[channelId] === lifetime }) ffzRoom(channelId, room?.room) }
                 .onFailure { AppLog.w(TAG, "FFZ room failed: ${it.message}") }
         }
-        val result = runCatchingCancellable { helix.channelBadges(channelId) }
-        synchronized(channelLock) {
-            if (channelLifetimes[channelId] !== lifetime) return true
-            result.onSuccess {
-                val loaded = it.toMap()
-                val changed = channels.put(channelId, loaded) != loaded
+        if (fresh(restoreChannel(channelId, lifetime))) {
+            synchronized(channelLock) {
+                if (channelLifetimes[channelId] !== lifetime) return true
                 failedChannels.remove(channelId)
-                if (changed) changes.changed(channelId)
-            }.onFailure {
-                failedChannels.add(channelId)
-                if (it !is NotLoggedInException) trouble.report(ServiceTrouble.TWITCH)
-                AppLog.w(TAG, "Channel badges failed: ${it.message}")
+                answeredChannels.add(channelId)
             }
+            return true
+        }
+        fetchingChannels.add(channelId)
+        val result = try {
+            runCatchingCancellable { helix.channelBadges(channelId) }
+        } finally {
+            fetchingChannels.remove(channelId)
+        }
+        val at = now()
+        val loaded = synchronized(channelLock) {
+            if (channelLifetimes[channelId] !== lifetime) return true
             answeredChannels.add(channelId)
+            result.fold(
+                onSuccess = {
+                    val loaded = it.toMap()
+                    val changed = channels.put(channelId, loaded) != loaded
+                    channelLoadedAt[channelId] = at
+                    failedChannels.remove(channelId)
+                    if (changed) changes.changed(channelId)
+                    loaded
+                },
+                onFailure = {
+                    failedChannels.add(channelId)
+                    if (it !is NotLoggedInException) trouble.report(ServiceTrouble.TWITCH)
+                    AppLog.w(TAG, "Channel badges failed: ${it.message}")
+                    null
+                },
+            )
+        }
+        // Outside the lock, so messages need not wait for the disk; not for a channel removed meanwhile.
+        if (loaded != null && twitchFiles != null) synchronized(twitchFileLock) {
+            if (synchronized(channelLock) { channelLifetimes[channelId] === lifetime }) twitchFiles.write(channelId, loaded, at)
         }
         return result.answeredOrNotAsked()
     }
 
-    fun removeChannel(channelId: String) = synchronized(channelLock) {
-        channelLifetimes.remove(channelId)
-        channels.remove(channelId)
-        ffzRoomBadges.remove(channelId)
-        changes.forget(channelId)
-        failedChannels.remove(channelId)
-        answeredChannels.remove(channelId)
+    /**
+     * Puts the channel's badges of the last start in place until Twitch answers, so its messages get
+     * them right away. Returns when Twitch sent the ones there are, kept or loaded.
+     */
+    private fun restoreChannel(channelId: String, lifetime: Any): Long? {
+        channelLoadedAt[channelId]?.let { return it }
+        val kept = twitchFiles?.read(channelId) ?: return null
+        synchronized(channelLock) {
+            if (channelLifetimes[channelId] !== lifetime) return null
+            if (channels.putIfAbsent(channelId, kept.badges) != null) return channelLoadedAt[channelId]
+            channelLoadedAt[channelId] = kept.loadedAt
+            changes.changed(channelId)
+        }
+        return kept.loadedAt
+    }
+
+    /** Asks Twitch again for the global badges and those of [channelIds], however fresh; for a reload the user asked for. */
+    suspend fun reloadTwitch(channelIds: Collection<String>): Unit = coroutineScope {
+        globalLoadedAt = null
+        channelIds.forEach { channelLoadedAt.remove(it) }
+        launch { loadGlobal() }
+        channelIds.forEach { launch { loadChannel(it) } }
+    }
+
+    /** Its kept badge list goes too; once nobody writes it, so a load on its way cannot bring it back. */
+    fun removeChannel(channelId: String) = synchronized(twitchFileLock) {
+        twitchFiles?.delete(channelId)
+        synchronized(channelLock) {
+            channelLifetimes.remove(channelId)
+            channels.remove(channelId)
+            channelLoadedAt.remove(channelId)
+            ffzRoomBadges.remove(channelId)
+            changes.forget(channelId)
+            failedChannels.remove(channelId)
+            answeredChannels.remove(channelId)
+        }
     }
 
     /**
      * Fetches what failed to load earlier: the global set, the other clients' lists and unreachable
-     * channels. Loaded data is left alone, so the usual return to the app costs nothing.
+     * channels, and Twitch's lists that are no longer [fresh]. Loaded data is left alone otherwise, so
+     * the usual return to the app costs nothing.
      */
     suspend fun retryMissing(): Unit = coroutineScope {
         launch { twitchRetry.unlessDown(::loadMissingTwitch) }
@@ -383,7 +473,11 @@ class BadgeRepository(
 
     private suspend fun loadMissingTwitch(): Boolean {
         var answered = loadGlobal()
-        val pending = synchronized(channelLock) { failedChannels.mapNotNull { id -> channelLifetimes[id]?.let { id to it } } }
+        val pending = synchronized(channelLock) {
+            channelLifetimes.filter { (id, _) ->
+                id !in fetchingChannels && (id in failedChannels || channelLoadedAt[id]?.let { !fresh(it) } == true)
+            }.toList()
+        }
         pending.forEach { (id, lifetime) -> if (!loadChannel(id, expectedLifetime = lifetime)) answered = false }
         return answered
     }
@@ -547,6 +641,9 @@ class BadgeRepository(
 
         /** Wait after a provider did not answer before trying again. */
         const val RETRY_AFTER_MS = 5 * 60_000L
+
+        /** How long Twitch's badge lists, global and per channel, count as current. */
+        const val TWITCH_FRESH_MS = 12 * 60 * 60_000L
 
         /** Per map, a few hundred kilobytes; far more chatters than a busy evening shows. */
         const val MAX_WEARERS = 5_000

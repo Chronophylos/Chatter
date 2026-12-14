@@ -863,4 +863,154 @@ class BadgeRepositoryTest {
         assertEquals("paint-5999", badges.paint("43")?.id)
     }
 
+    // ---- Twitch's lists of the last start -----------------------------------------------------
+
+    private val twitchFiles by lazy { TwitchBadgeFiles(folder.root.resolve("twitch-badges")) }
+
+    private fun nextStart() = BadgeRepository(
+        twitch, others, chatter, { "Supporter" }, { "Contributor" }, trouble, twitchFiles = twitchFiles, online = { online },
+    ) { clock }
+
+    private fun BadgeRepository.titles(channelId: String?, tag: String = "subscriber/0") = resolve(channelId, tag, userId = null).map { it.title }
+
+    @Test
+    fun theNextStartHasTwitchsBadgesWithoutAskingTwitch() = runTest {
+        nextStart().run {
+            loadGlobal()
+            loadChannel("22484632")
+        }
+        val (globalCalls, channelCalls) = twitch.globalCalls to twitch.channelCalls
+
+        clock += 60 * 60_000L
+        val later = nextStart()
+        assertTrue(later.loadGlobal())
+        later.loadChannel("22484632")
+
+        assertEquals(listOf("Subscriber"), later.titles(null))
+        assertEquals(listOf("Subscriber of this channel"), later.titles("22484632"))
+        assertEquals("the global list is not asked for", globalCalls, twitch.globalCalls)
+        assertEquals("nor the channel's", channelCalls, twitch.channelCalls)
+        assertTrue("messages built now stay as they are", later.complete("22484632"))
+    }
+
+    @Test
+    fun keptBadgesShowWhileAnOldListIsAskedForAgain() = runTest {
+        nextStart().run {
+            loadGlobal()
+            loadChannel("22484632")
+        }
+        clock += 13 * 60 * 60_000L
+        twitch.channel = listOf(FakeTwitchBadges.badgeSet("subscriber", "0", "New subscriber badge"))
+        twitch.channelGate = CompletableDeferred()
+        val later = nextStart()
+
+        val load = launch { later.loadChannel("22484632") }
+        runCurrent()
+        assertEquals("kept until Twitch answers", listOf("Subscriber of this channel"), later.titles("22484632"))
+        assertFalse("but not final yet", later.complete("22484632"))
+
+        twitch.channelGate!!.complete(Unit)
+        load.join()
+        assertEquals(listOf("New subscriber badge"), later.titles("22484632"))
+        assertEquals("and kept for the start after", listOf("New subscriber badge"), twitchFiles.read("22484632")!!.badges.values.map { it.title })
+    }
+
+    @Test
+    fun keptBadgesStayWhenTwitchDoesNotAnswer() = runTest {
+        nextStart().run {
+            loadGlobal()
+            loadChannel("22484632")
+        }
+        clock += 13 * 60 * 60_000L
+        twitch.global = null
+        twitch.channel = null
+        val later = nextStart()
+
+        assertFalse(later.loadGlobal())
+        later.loadChannel("22484632")
+        assertEquals(listOf("Subscriber"), later.titles(null))
+        assertEquals(listOf("Subscriber of this channel"), later.titles("22484632"))
+    }
+
+    @Test
+    fun aGuestGetsTheKeptBadgesThoughTwitchWillNotTellThem() = runTest {
+        nextStart().run {
+            loadGlobal()
+            loadChannel("22484632")
+        }
+        twitch.loggedIn = false
+        clock += 13 * 60 * 60_000L
+        val guest = nextStart()
+
+        assertTrue("not asked is not unanswered", guest.loadGlobal())
+        guest.loadChannel("22484632")
+        assertEquals(listOf("Subscriber of this channel"), guest.titles("22484632"))
+        assertTrue(guest.complete("22484632"))
+    }
+
+    @Test
+    fun withoutKeptBadgesTwitchIsAskedAsBefore() = runTest {
+        val fresh = nextStart()
+        fresh.loadGlobal()
+        fresh.loadChannel("22484632")
+        assertEquals(1, twitch.globalCalls)
+        assertEquals(1, twitch.channelCalls)
+        assertTrue(fresh.complete("22484632"))
+    }
+
+    @Test
+    fun aListGrownOldWhileTheAppRanIsAskedForOnReturn() = runTest {
+        val running = nextStart()
+        running.loadGlobal()
+        running.loadChannel("22484632")
+        running.retryMissing()
+        assertEquals("fresh lists are left alone", 1 to 1, twitch.globalCalls to twitch.channelCalls)
+
+        clock += 13 * 60 * 60_000L
+        twitch.global = listOf(FakeTwitchBadges.badgeSet("subscriber", "0", "Renamed"))
+        running.retryMissing()
+        assertEquals(2 to 2, twitch.globalCalls to twitch.channelCalls)
+        assertEquals(listOf("Renamed"), running.titles(null))
+    }
+
+    @Test
+    fun aReloadByHandAsksTwitchHoweverFresh() = runTest {
+        nextStart().run {
+            loadGlobal()
+            loadChannel("22484632")
+        }
+        twitch.channel = listOf(FakeTwitchBadges.badgeSet("subscriber", "0", "New subscriber badge"))
+        val later = nextStart()
+        later.loadGlobal()
+        later.loadChannel("22484632")
+        assertEquals(1 to 1, twitch.globalCalls to twitch.channelCalls)
+
+        later.reloadTwitch(listOf("22484632"))
+        assertEquals(2 to 2, twitch.globalCalls to twitch.channelCalls)
+        assertEquals(listOf("New subscriber badge"), later.titles("22484632"))
+    }
+
+    @Test
+    fun aRemovedChannelTakesItsKeptBadgesAlong() = runTest {
+        val running = nextStart()
+        running.loadGlobal()
+        running.loadChannel("22484632")
+        assertTrue(twitchFiles.read("22484632") != null)
+
+        running.removeChannel("22484632")
+        assertNull(twitchFiles.read("22484632"))
+        assertTrue("the global list stays", twitchFiles.read(TwitchBadgeFiles.GLOBAL) != null)
+    }
+
+    @Test
+    fun aChannelRemovedWhileTwitchAnswersLeavesNoFile() = runTest {
+        val running = nextStart()
+        twitch.channelGate = CompletableDeferred()
+        val load = launch { running.loadChannel("22484632") }
+        runCurrent()
+        running.removeChannel("22484632")
+        twitch.channelGate!!.complete(Unit)
+        load.join()
+        assertNull(twitchFiles.read("22484632"))
+    }
 }

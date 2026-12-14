@@ -10,7 +10,6 @@ import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.chat.BotCommands
 import me.lesh.chatter.chat.SavedMessages
 import me.lesh.chatter.debug.AppLog
-import me.lesh.chatter.emotes.EmoteListFiles
 import coil3.disk.DiskCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -52,7 +51,8 @@ class StorageUsage(
     private val context: Context,
     private val images: () -> DiskCache,
     private val emoteLists: Cache?,
-    private val keptEmoteLists: EmoteListFiles,
+    /** The emote and badge lists kept between starts. */
+    private val keptLists: KeptLists,
     private val botCommands: BotCommands,
     private val badges: BadgeRepository,
     /** Has 7TV tell again who wears what, which it does once per connection. */
@@ -69,7 +69,7 @@ class StorageUsage(
             // a photo whose camera app never came back.
             images = runCatching { images().size }.getOrDefault(0L) +
                 PICTURE_DIRS.sumOf { name -> context.cacheDir.resolve(name).walk().filter { it.isFile }.sumOf { it.length() } },
-            emoteLists = (runCatching { emoteLists?.size() }.getOrNull() ?: 0L) + runCatching { keptEmoteLists.size() }.getOrDefault(0L),
+            emoteLists = (runCatching { emoteLists?.size() }.getOrNull() ?: 0L) + runCatching { keptLists.size() }.getOrDefault(0L),
             botCommands = runCatching { botCommands.size() }.getOrDefault(0L),
             sevenTvNames = badges.keptCosmeticsSize(),
             saved = stats?.let { it.dataBytes - it.cacheBytes },
@@ -83,7 +83,7 @@ class StorageUsage(
     suspend fun clearCache() = withContext(Dispatchers.IO + NonCancellable) {
         runCatching { images().clear() }.onFailure { AppLog.w(TAG, "Could not clear the image cache", it) }
         runCatching { emoteLists?.evictAll() }.onFailure { AppLog.w(TAG, "Could not clear the list cache", it) }
-        keptEmoteLists.clear()
+        keptLists.clear()
         botCommands.forget()
         clearSevenTv()
         // Pictures of the look back at the year that were shared, and a photo left by the camera app.

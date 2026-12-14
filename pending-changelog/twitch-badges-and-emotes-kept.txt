@@ -1,0 +1,1 @@
+patch: Show Twitch badges and your Twitch emotes right away on start, without loading them again each time

@@ -34,6 +34,7 @@ import me.lesh.chatter.auth.DevLogin
 import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.badges.SevenTvCosmeticsFile
+import me.lesh.chatter.badges.TwitchBadgeFiles
 import me.lesh.chatter.changelog.ChangelogRepository
 import me.lesh.chatter.channels.BlockedUsersRepository
 import me.lesh.chatter.channels.ChannelRepository
@@ -78,6 +79,7 @@ import me.lesh.chatter.emotes.CheermoteRepository
 import me.lesh.chatter.emotes.EmojiRepository
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.emotes.EmoteListFiles
+import me.lesh.chatter.emotes.TwitchEmoteFiles
 import me.lesh.chatter.emotes.EmoteRepository
 import me.lesh.chatter.emotes.HiddenEmoteRepository
 import me.lesh.chatter.badges.HiddenBadgeRepository
@@ -109,6 +111,7 @@ import me.lesh.chatter.settings.BackupManager
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.SettingsRepository
 import me.lesh.chatter.stats.StatsRepository
+import me.lesh.chatter.storage.AllKeptLists
 import me.lesh.chatter.storage.KeepingStore
 import me.lesh.chatter.storage.StorageUsage
 import me.lesh.chatter.storage.UnsavedChanges
@@ -261,10 +264,13 @@ class AppContainer(
         scope,
     )
     private val emoteListFiles = EmoteListFiles(context.cacheDir.resolve("emote-lists"))
+    private val twitchEmoteFiles = TwitchEmoteFiles(context.cacheDir.resolve("twitch-emotes"))
+    private val twitchBadgeFiles = TwitchBadgeFiles(context.cacheDir.resolve("twitch-badges"))
     val emotes = EmoteRepository(
         helix, thirdParty, trouble,
         providersOn = { settings.settings.value.emoteProvidersOn },
         files = emoteListFiles,
+        twitchFiles = twitchEmoteFiles,
         sevenTvSetApi = sevenTvApi,
         onFfzRoom = { channelId, room -> badges.ffzRoom(channelId, room) },
     )
@@ -276,6 +282,7 @@ class AppContainer(
         trouble = trouble,
         ffzRoomFromEmotes = { EmoteProvider.Ffz in settings.settings.value.emoteProvidersOn },
         cosmeticsFile = SevenTvCosmeticsFile(context.cacheDir.resolve("seventv-names.json.gz")),
+        twitchFiles = twitchBadgeFiles,
         online = ::internetConfirmed,
     )
     private val cheermotes = CheermoteRepository(helix, trouble)
@@ -345,7 +352,10 @@ class AppContainer(
             .build()
     }
 
-    val storage = StorageUsage(context, { diskCache }, http.cache, emoteListFiles, botCommands, badges) {
+    val storage = StorageUsage(
+        context, { diskCache }, http.cache,
+        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges,
+    ) {
         sevenTvEvents.startOver(badges::forgetCosmetics)
     }
 
@@ -411,11 +421,14 @@ class AppContainer(
         override fun loggedOut() {
             chat.reset()
             emotes.clear()
+            // Nobody is left whose emotes they are.
+            emotes.forgetTwitchUserEmotes(userIds = null)
             blocked.clear()
             notifier.clearConversations()
         }
 
         override suspend fun forget(userIds: Set<String>) {
+            emotes.forgetTwitchUserEmotes(userIds)
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
             sevenTvEditing.forget(userIds)

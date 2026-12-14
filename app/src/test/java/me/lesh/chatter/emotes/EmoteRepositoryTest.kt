@@ -124,7 +124,18 @@ class EmoteRepositoryTest {
         var users: Map<String, String> = emptyMap()
         val usersAsked = mutableListOf<List<String>>()
 
-        override suspend fun userEmotes(userId: String) =
+        var userEmoteCalls = 0
+
+        /** While set, the account's emotes wait for it. */
+        var userEmotesGate: CompletableDeferred<Unit>? = null
+
+        override suspend fun userEmotes(userId: String): List<HelixEmote> {
+            userEmoteCalls++
+            userEmotesGate?.await()
+            return ownEmotes()
+        }
+
+        private fun ownEmotes() =
             own.map { HelixEmote(id = "twitch-$it", name = it, emoteType = "globals", ownerId = "0") } +
                 subs.flatMap { (owner, names) ->
                     names.map { HelixEmote(id = "twitch-$it", name = it, emoteType = "subscriptions", ownerId = owner) }
@@ -1108,4 +1119,118 @@ class EmoteRepositoryTest {
         name = name,
         data = SevenTvEmoteData(host = SevenTvHost("//cdn.7tv.app/emote/stv-$name")),
     )
+
+    // ---- the account's Twitch emotes of the last start ------------------------------------------
+
+    private val twitchFiles by lazy { TwitchEmoteFiles(folder.root.resolve("twitch-emotes")) }
+
+    private fun nextStart() = EmoteRepository(twitch, providers, trouble, twitchFiles = twitchFiles) { clock }
+
+    private fun EmoteRepository.twitchNames() = available(null).filter { it.provider == EmoteProvider.Twitch }.map { it.name }.toSet()
+
+    @Test
+    fun theNextStartHasTheAccountsEmotesWithoutAskingTwitch() = runTest {
+        twitch.own = listOf("Kappa")
+        twitch.subs = mapOf("1" to listOf("forsenE"))
+        twitch.users = mapOf("1" to "forsen")
+        nextStart().loadTwitchUserEmotes("1001")
+        val asked = twitch.userEmoteCalls to twitch.usersAsked.size
+
+        clock += 60 * 60_000L
+        val later = nextStart()
+        later.loadTwitchUserEmotes("1001")
+
+        assertEquals("neither the emotes nor their channels are asked for", asked, twitch.userEmoteCalls to twitch.usersAsked.size)
+        assertEquals(setOf("Kappa", "forsenE"), later.twitchNames())
+        assertEquals("1", later.lookupOwnTwitch(null, "forsenE")?.ownerId)
+        assertEquals(EmoteOwner("1", "forsen", "https://example.com/1.png", subscribed = true), later.twitchOwners["1"])
+    }
+
+    @Test
+    fun oldEmotesShowAtOnceAndAreAskedForOnceTheChannelsHadTheirTurn() = runTest {
+        twitch.own = listOf("Kappa")
+        nextStart().loadTwitchUserEmotes("1001")
+        clock += 7 * 60 * 60_000L
+        twitch.own = listOf("Kappa", "NewSub")
+        val later = nextStart()
+
+        val load = launch { later.loadTwitchUserEmotes("1001") }
+        runCurrent()
+        assertEquals(setOf("Kappa"), later.twitchNames())
+        assertEquals("not right at the start", 1, twitch.userEmoteCalls)
+
+        load.join()
+        assertEquals(2, twitch.userEmoteCalls)
+        assertEquals(setOf("Kappa", "NewSub"), later.twitchNames())
+        assertEquals("and kept for the start after", setOf("Kappa", "NewSub"), twitchFiles.read("1001")!!.emotes.map { it.name }.toSet())
+    }
+
+    @Test
+    fun aReloadByHandAlwaysAsksTwitch() = runTest {
+        twitch.own = listOf("Kappa")
+        nextStart().loadTwitchUserEmotes("1001")
+        twitch.own = listOf("Kappa", "NewSub")
+        val later = nextStart()
+        later.loadTwitchUserEmotes("1001")
+
+        later.reload(emptyList(), userId = "1001")
+        assertEquals(2, twitch.userEmoteCalls)
+        assertEquals(setOf("Kappa", "NewSub"), later.twitchNames())
+    }
+
+    @Test
+    fun withoutKeptEmotesTwitchIsAskedAtOnce() = runTest {
+        twitch.own = listOf("Kappa")
+        val fresh = nextStart()
+        fresh.loadTwitchUserEmotes("1001")
+        assertEquals(1, twitch.userEmoteCalls)
+        assertEquals(setOf("Kappa"), fresh.twitchNames())
+    }
+
+    @Test
+    fun accountsNeverSeeEachOthersEmotes() = runTest {
+        twitch.own = listOf("FirstAccountsEmote")
+        nextStart().loadTwitchUserEmotes("1001")
+        twitch.own = listOf("SecondAccountsEmote")
+        nextStart().loadTwitchUserEmotes("1002")
+
+        val later = nextStart()
+        later.loadTwitchUserEmotes("1002")
+        assertEquals(setOf("SecondAccountsEmote"), later.twitchNames())
+        later.loadTwitchUserEmotes("1001")
+        assertEquals(setOf("FirstAccountsEmote"), later.twitchNames())
+        assertEquals("both came from the phone", 2, twitch.userEmoteCalls)
+    }
+
+    @Test
+    fun anAccountTakenOffThePhoneTakesItsEmotesAlong() = runTest {
+        twitch.own = listOf("Kappa")
+        nextStart().loadTwitchUserEmotes("1001")
+        nextStart().loadTwitchUserEmotes("1002")
+
+        nextStart().forgetTwitchUserEmotes(setOf("1001"))
+        assertNull(twitchFiles.read("1001"))
+        assertTrue("the other account keeps its own", twitchFiles.read("1002") != null)
+
+        nextStart().forgetTwitchUserEmotes(userIds = null)
+        assertNull(twitchFiles.read("1002"))
+        assertEquals(0L, twitchFiles.size())
+    }
+
+    @Test
+    fun aLoadOnItsWayWhenTheAccountGoesKeepsNothing() = runTest {
+        twitch.own = listOf("Kappa")
+        twitch.userEmotesGate = CompletableDeferred()
+        val running = nextStart()
+        val load = launch { running.loadTwitchUserEmotes("1001") }
+        runCurrent()
+
+        running.clear()
+        running.forgetTwitchUserEmotes(userIds = null)
+        twitch.userEmotesGate!!.complete(Unit)
+        load.join()
+
+        assertTrue(running.twitchNames().isEmpty())
+        assertNull(twitchFiles.read("1001"))
+    }
 }

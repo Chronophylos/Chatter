@@ -18,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +40,8 @@ class EmoteRepository(
     private val providersOn: () -> Set<EmoteProvider> = { EmoteProvider.entries.toSet() },
     /** The lists of the last start; none in tests. */
     private val files: EmoteListFiles? = null,
+    /** The Twitch emotes each account may use, as last loaded; none in tests. */
+    private val twitchFiles: TwitchEmoteFiles? = null,
     /** Tells whether 7TV sets changed; null in tests that do not need it. */
     private val sevenTvSetApi: SevenTvSetApi? = null,
     /** Gets each channel's FFZ room as it arrives, for the mod and VIP pictures in it. */
@@ -48,6 +51,19 @@ class EmoteRepository(
 ) : EmoteSource {
     @Volatile private var global: ProviderEmotes = ProviderEmotes()
     @Volatile private var twitchUser: Map<String, Emote> = emptyMap()
+
+    /** Whose emotes [twitchUser] holds, and when Twitch listed them, epoch ms; see [loadTwitchUserEmotes]. */
+    @Volatile private var twitchUserOf: String? = null
+    @Volatile private var twitchUserLoadedAt = 0L
+
+    /** One load of the account's emotes at a time: each takes twenty requests and more. */
+    private val twitchUserLock = Mutex()
+
+    /** Guards the account files and [twitchUserForgotten]. */
+    private val twitchFileLock = Any()
+
+    /** Goes up whenever the account emotes are forgotten, so a load still on its way keeps nothing. */
+    @Volatile private var twitchUserForgotten = 0
     private val channels = ConcurrentHashMap<String, ProviderEmotes>()
     private val channelLock = Any()
 
@@ -213,7 +229,7 @@ class EmoteRepository(
      * [channelIds] and the Twitch emotes of [userId]. Returns the providers that did not answer.
      */
     suspend fun reload(channelIds: Collection<String>, userId: String?): Set<EmoteProvider> = coroutineScope {
-        val twitch = async { if (userId != null) loadTwitchUserEmotes(userId) }
+        val twitch = async { if (userId != null) reloadTwitchUserEmotes(userId) }
         val global = async { loadGlobal(THIRD_PARTY) }
         val channels = channelIds.map { id ->
             async {
@@ -225,19 +241,88 @@ class EmoteRepository(
         (global.await() + channels.awaitAll().flatten())
     }
 
+    /**
+     * The Twitch emotes [userId] may use. Those of the last load show at once, and while they are
+     * fresh Twitch is not asked: it lists them in pages, twenty requests and more, right when the
+     * channels load. Older ones are asked for once the channels had their turn.
+     */
     suspend fun loadTwitchUserEmotes(userId: String) {
-        val list = safe("Twitch user emotes") { helix.userEmotes(userId) } ?: return
-        twitchUser = list.associate {
+        val loadedAt = twitchUserLock.withLock { restoreTwitchUser(userId) }
+        when {
+            loadedAt == null -> fetchTwitchUserEmotes(userId, unlessFresh = false)
+            twitchFresh(loadedAt) -> return
+            else -> {
+                delay(TWITCH_USER_REFRESH_DELAY_MS)
+                fetchTwitchUserEmotes(userId, unlessFresh = true)
+            }
+        }
+    }
+
+    /** Asks Twitch for the emotes [userId] may use, whatever is kept; for a reload the user asked for. */
+    suspend fun reloadTwitchUserEmotes(userId: String) = fetchTwitchUserEmotes(userId, unlessFresh = false)
+
+    private suspend fun fetchTwitchUserEmotes(userId: String, unlessFresh: Boolean) = twitchUserLock.withLock {
+        if (unlessFresh && twitchUserOf == userId && twitchFresh(twitchUserLoadedAt)) return@withLock
+        val forgotten = twitchUserForgotten
+        val list = safe("Twitch user emotes") { helix.userEmotes(userId) } ?: return@withLock
+        val emotes = list.associate {
             val owner = twitchOwnerId(it.ownerId)
             val name = TwitchSmileys.nameOf(it.name)
             name to Emote(name, it.id, twitchEmoteUrl(it.id), EmoteProvider.Twitch, isChannel = owner != null, ownerId = owner)
         }
         // Follower and bits emotes come from channels too, but only sub emotes mean a sub.
-        subscribedChannels = list.filter { it.emoteType == "subscriptions" }.mapNotNullTo(HashSet()) { twitchOwnerId(it.ownerId) }
+        val subscribed = list.filter { it.emoteType == "subscriptions" }.mapNotNullTo(HashSet()) { twitchOwnerId(it.ownerId) }
+        synchronized(twitchFileLock) {
+            if (forgotten != twitchUserForgotten) return@withLock
+            twitchUser = emotes
+            subscribedChannels = subscribed
+            twitchUserOf = userId
+            twitchUserLoadedAt = now()
+        }
         AppLog.d(TAG, "Twitch emotes the account may use: ${twitchUser.size}, subs in ${subscribedChannels.size} channel(s)")
         _version.update { it + 1 }
-        loadOwners(twitchUser.values.mapNotNullTo(HashSet()) { it.ownerId })
+        val owners = twitchUser.values.mapNotNullTo(HashSet()) { it.ownerId }
+        loadOwners(owners)
+        keepTwitchUser(userId, owners, forgotten)
     }
+
+    /** Puts the emotes of [userId]'s last load in place, unless they are there. Returns when Twitch listed them. */
+    private fun restoreTwitchUser(userId: String): Long? {
+        if (twitchUserOf == userId) return twitchUserLoadedAt
+        val forgotten = twitchUserForgotten
+        val kept = twitchFiles?.read(userId) ?: return null
+        synchronized(twitchFileLock) {
+            if (forgotten != twitchUserForgotten) return null
+            twitchUser = kept.emotes.associateBy { it.name }
+            subscribedChannels = kept.subscribed
+            ownerProfiles = ownerProfiles + kept.owners.associateBy { it.id }
+            twitchUserOf = userId
+            twitchUserLoadedAt = kept.loadedAt
+        }
+        AppLog.d(TAG, "Twitch emotes the account may use, kept: ${twitchUser.size}")
+        _version.update { it + 1 }
+        return kept.loadedAt
+    }
+
+    private fun keepTwitchUser(userId: String, owners: Set<String>, forgotten: Int) {
+        val files = twitchFiles ?: return
+        val kept = KeptTwitchEmotes(
+            emotes = twitchUser.values.toList(),
+            subscribed = subscribedChannels,
+            owners = owners.mapNotNull { ownerProfiles[it] },
+            loadedAt = twitchUserLoadedAt,
+        )
+        synchronized(twitchFileLock) { if (forgotten == twitchUserForgotten) files.write(userId, kept) }
+    }
+
+    /** Deletes the kept Twitch emotes of [userIds], or of every account for null. Those in memory stay. */
+    fun forgetTwitchUserEmotes(userIds: Set<String>?) = synchronized(twitchFileLock) {
+        twitchUserForgotten++
+        if (userIds == null) twitchFiles?.clear() else userIds.forEach { twitchFiles?.delete(it) }
+    }
+
+    /** Whether the account's emotes listed at [loadedAt] are recent enough not to ask again. */
+    private fun twitchFresh(loadedAt: Long) = now() - loadedAt in 0 until TWITCH_USER_FRESH_MS
 
     /** Asks Twitch for the channels in [ids] not known yet, for the picker's channel groups. */
     private suspend fun loadOwners(ids: Set<String>) {
@@ -526,9 +611,14 @@ class EmoteRepository(
         sevenTvStates.clear()
         sevenTvLoads.clear()
         channelTwitch.clear()
-        twitchUser = emptyMap()
+        synchronized(twitchFileLock) {
+            twitchUserForgotten++
+            twitchUser = emptyMap()
+            twitchUserOf = null
+            twitchUserLoadedAt = 0L
+            subscribedChannels = emptySet()
+        }
         ownerProfiles = emptyMap()
-        subscribedChannels = emptySet()
     }
 
     /** Asks [wanted] concurrently; null for a provider that did not answer. */
@@ -684,6 +774,15 @@ class EmoteRepository(
 
         /** How long a load of a channel's FFZ and BTTV emotes counts as current. */
         const val RELOAD_AFTER_MS = 15 * 60_000L
+
+        /**
+         * How long the account's Twitch emotes count as current. New ones, from a sub on another
+         * device, come after that or with a reload by hand.
+         */
+        const val TWITCH_USER_FRESH_MS = 6 * 60 * 60_000L
+
+        /** Older ones are asked for this long after the start, once the channels have loaded. */
+        const val TWITCH_USER_REFRESH_DELAY_MS = 20_000L
 
         val BTTV_ZERO_WIDTH = setOf(
             "SoSnowy", "IceCold", "SantaHat", "TopHat", "ReinDeer", "CandyCane", "cvMask", "cvHazmat",
