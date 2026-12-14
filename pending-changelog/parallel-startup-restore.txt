@@ -1,0 +1,1 @@
+patch: Open the chat and connect sooner after starting the app

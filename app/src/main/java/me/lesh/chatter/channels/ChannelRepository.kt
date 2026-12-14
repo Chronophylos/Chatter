@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -164,11 +166,31 @@ class ChannelRepository(
         }
     }
 
-    /** Loads cached profile info so avatars show right away. */
-    suspend fun loadCache() {
-        val raw = store.data.first()[INFO_CACHE] ?: return
-        runCatching { AppJson.decodeFromString<List<ChannelInfo>>(raw) }
-            .onSuccess { list -> _info.update { current -> list.associateBy { it.login } + current } }
+    private val cacheLock = Mutex()
+    private var cacheRead = false
+
+    /**
+     * Loads cached profile info so avatars show right away; returns once [idOf] knows it. Read once:
+     * a caller during the read waits for it, so the channels' ids are not asked from Twitch again.
+     */
+    suspend fun loadCache() = cacheLock.withLock {
+        if (cacheRead) return@withLock
+        readCache()
+        cacheRead = true
+    }
+
+    private suspend fun readCache() {
+        val raw = runCatchingCancellable { store.data.first()[INFO_CACHE] }
+            .onFailure { AppLog.w(TAG, "Channel info cache not read: ${it.message}") }
+            .getOrNull() ?: return
+        val cached = runCatching { AppJson.decodeFromString<List<ChannelInfo>>(raw) }.getOrNull() ?: return
+        _info.update { current ->
+            current + cached.associateBy { it.login }.mapValues { (login, old) ->
+                val now = current[login] ?: return@mapValues old
+                // Live status can arrive before the cache is read; it keeps its place, the profile fills in.
+                if (now.id != null) now else now.copy(id = old.id, displayName = old.displayName, avatarUrl = old.avatarUrl)
+            }
+        }
     }
 
     suspend fun currentChannels(): List<String> = split(store.data.first()[CHANNELS]).filterNot(ChannelGroup::isKey)
@@ -250,6 +272,12 @@ class ChannelRepository(
             p[CUSTOM_NAMES] = AppJson.encodeToString(if (chosen.isEmpty()) names - login else names + (login to chosen))
         }
     }
+
+    /**
+     * The Twitch user id of [login], if known. Read from the source rather than [info], which follows
+     * a change only once its collector has run.
+     */
+    fun idOf(login: String): String? = _info.value[login]?.id
 
     /** The Twitch name, ignoring custom names, to show what a reset restores. */
     fun twitchName(login: String): String = _info.value[login]?.displayName ?: login
@@ -394,6 +422,8 @@ class ChannelRepository(
     }.onFailure { AppLog.w(TAG, "Moderated channels: ${it.message}") }.getOrDefault(emptyList())
 
     private suspend fun saveCache() {
+        // Written before the read, the cache would lose every channel not known yet.
+        loadCache()
         val list = _info.value.values.map { it.copy(isLive = false, viewers = 0, title = "", game = "") }
         store.edit { it[INFO_CACHE] = AppJson.encodeToString(list) }
     }
