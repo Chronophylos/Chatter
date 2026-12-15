@@ -46,6 +46,16 @@ class LogReportTest {
     }
 
     @Test
+    fun aCutLogNamesTheFileToAttachOrElseTheClipboard() {
+        val entries = (1L..500L).map { entry(it, "line $it with some words to make it long") }
+        val saved = LogReport.forIssue(device, entries, full = false, savedAs = "chatter-log-2026-12-15.txt", maxEncodedChars = 2_000)
+        assertTrue(saved.text.contains("Attach the whole log under \"Log file\": Chatter saved it to Downloads as chatter-log-2026-12-15.txt."))
+        assertTrue(LogReport.uriEncodedLength(saved.text) <= 2_000)
+        val copied = LogReport.forIssue(device, entries, full = false, maxEncodedChars = 2_000)
+        assertTrue(copied.text.contains("The whole log is in the clipboard."))
+    }
+
+    @Test
     fun theFullLogSaysSoAndCarriesTheNames() {
         val text = LogReport.text(device, listOf(entry(1, "Join channel 1", full = "Join #somebody")), full = true)
         assertTrue(text.contains("Log: full (with names and links, no login)"))

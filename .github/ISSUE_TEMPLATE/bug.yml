@@ -70,3 +70,12 @@ body:
       render: text
     validations:
       required: false
+  - type: textarea
+    id: log-file
+    attributes:
+      label: Log file
+      description: |
+        A log too long for the field above: "Report a bug" saves it to Downloads as
+        chatter-log-….txt. Attach that file here.
+    validations:
+      required: false

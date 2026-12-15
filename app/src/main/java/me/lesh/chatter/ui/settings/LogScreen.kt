@@ -1,8 +1,10 @@
 package me.lesh.chatter.ui.settings
 
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.provider.MediaStore
 import android.text.format.DateFormat
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -200,7 +202,7 @@ internal fun LogScreen(vm: MainViewModel, onBack: () -> Unit) {
             title = stringResource(R.string.debug_log_report_full_title),
             text = stringResource(R.string.debug_log_report_full_text),
             confirmLabel = stringResource(R.string.debug_log_report),
-            onConfirm = { sharing.report(dayLog(), true) },
+            onConfirm = { sharing.report(dayLog(), true, fileName(day, true)) },
             onDismiss = { confirmFullReport = false },
         )
     }
@@ -291,7 +293,7 @@ internal fun LogScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
                 // Takes the day as the eye shows it.
                 ExtendedFloatingActionButton(
-                    onClick = { if (withNames) confirmFullReport = true else sharing.report(dayLog(), false) },
+                    onClick = { if (withNames) confirmFullReport = true else sharing.report(dayLog(), false, fileName(day, false)) },
                     icon = { Icon(ImageVector.vectorResource(R.drawable.ic_bug_report), contentDescription = null) },
                     text = { Text(stringResource(R.string.debug_log_report)) },
                 )
@@ -463,7 +465,7 @@ private fun rememberDevice(vm: MainViewModel): List<Pair<String, String>> {
 
 /** Report, copy and save the lines given, oldest first, with the private or the full log. */
 private class LogSharing(
-    val report: (entries: List<AppLog.Entry>, full: Boolean) -> Unit,
+    val report: (entries: List<AppLog.Entry>, full: Boolean, fileName: String) -> Unit,
     val copy: (entries: List<AppLog.Entry>, full: Boolean) -> Unit,
     val save: (entries: List<AppLog.Entry>, full: Boolean, fileName: String) -> Unit,
 )
@@ -493,14 +495,23 @@ private fun rememberLogSharing(vm: MainViewModel, device: List<Pair<String, Stri
         }
     }
     return LogSharing(
-        report = { entries, full ->
-            val logs = LogReport.forIssue(device, entries, full)
-            // A link holds only so much; the rest goes into the clipboard for pasting.
-            if (!logs.whole) {
-                copy(LogReport.text(device, entries, full))
-                toast(context, R.string.debug_log_report_clipboard)
+        report = { entries, full, fileName ->
+            scope.launch {
+                var logs = LogReport.forIssue(device, entries, full)
+                // A link holds only the newest lines, and an issue takes at most 65,536 characters,
+                // so the whole log goes along as a file to attach. The clipboard is the fallback.
+                if (!logs.whole) {
+                    val savedAs = saveToDownloads(context, fileName, LogReport.text(device, entries, full))
+                    if (savedAs != null) {
+                        logs = LogReport.forIssue(device, entries, full, savedAs)
+                        toast(context, R.string.debug_log_report_attach)
+                    } else {
+                        copy(LogReport.text(device, entries, full))
+                        toast(context, R.string.debug_log_report_clipboard)
+                    }
+                }
+                context.startActivity(Intent(Intent.ACTION_VIEW, bugReportUrl(vm.device, logs.text).toUri()))
             }
-            context.startActivity(Intent(Intent.ACTION_VIEW, bugReportUrl(vm.device, logs.text).toUri()))
         },
         copy = { entries, full -> copy(LogReport.text(device, entries, full)) },
         save = { entries, full, fileName ->
@@ -657,6 +668,31 @@ private fun shortTime(at: Long): String = SimpleDateFormat("HH:mm:ss", Locale.ge
 /** Today's file is named by the minute it was saved, an earlier day's by its date. */
 private fun fileName(day: LocalDate?, full: Boolean): String =
     "chatter-log-" + (if (full) "full-" else "") + (day?.toString() ?: SimpleDateFormat("yyyy-MM-dd-HHmm", Locale.ROOT).format(Date())) + ".txt"
+
+/**
+ * Writes [text] into Downloads, where GitHub's form can pick it up as an attachment, and returns the
+ * name the file got there: Android adds " (1)" when the name is taken. Null when writing failed.
+ */
+private suspend fun saveToDownloads(context: Context, name: String, text: String): String? = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val pending = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+        put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
+    }
+    val uri = runCatching { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, pending) }
+        .onFailure { AppLog.w("Log", "Could not create the log file in Downloads", it) }
+        .getOrNull() ?: return@withContext null
+    runCatching {
+        resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("no output stream")
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: name
+    }.onFailure {
+        AppLog.w("Log", "Could not write the log file in Downloads", it)
+        runCatching { resolver.delete(uri, null, null) }
+    }.getOrNull()
+}
 
 private fun toast(context: Context, text: Int) = Toast.makeText(context, text, Toast.LENGTH_LONG).show()
 
