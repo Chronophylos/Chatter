@@ -1,6 +1,7 @@
 package me.lesh.chatter.ui.chat
 
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -13,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import me.lesh.chatter.badges.Badge
 import me.lesh.chatter.chat.ChatItem
@@ -22,6 +24,7 @@ import me.lesh.chatter.chat.MessageKind
 import me.lesh.chatter.chat.PostLink
 import me.lesh.chatter.chat.PowerUp
 import me.lesh.chatter.chat.Segment
+import me.lesh.chatter.chat.SiteIcons
 import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.settings.DeletedMessages
 import me.lesh.chatter.settings.SpecialMessage
@@ -46,7 +49,18 @@ internal class BuiltLine(
     val gifs: List<Segment.Gif> = emptyList(),
     /** Where the sender's name is in [text], for drawing a paint over it; null for none. */
     val nameRange: IntRange? = null,
+    val siteIcons: List<SiteIconAt> = emptyList(),
 )
+
+/**
+ * The icon of a link's site, drawn over the spaces at [offset] in a [BuiltLine] that are kept free
+ * for it. Not an inline picture: Android may break a line right after one, which would leave the
+ * icon at the end of one line and its link on the next. The spaces are non-breaking, so they stay
+ * with the link. [urls] are asked in order, see [SiteIcons.iconUrls]. [fallbackTint] is the link's
+ * color, for the link sign of a site without an icon.
+ */
+@Immutable
+internal class SiteIconAt(val offset: Int, val urls: List<String>, val fallbackTint: Color)
 
 /**
  * Aspect ratios of emotes in [line] whose size is not known yet. Reading them while composing
@@ -104,6 +118,7 @@ internal fun buildLine(
     val textReplaced = deletedLook == DeletedMessages.TextReplaced
     val grayedOut = deletedLook == DeletedMessages.GrayedOut
     val pulled = LinkPreviews.pull(if (textReplaced) emptyList() else item.segments, style.imageHosts, style.postCard?.sites.orEmpty(), style.gifs)
+    val siteIcons = ArrayList<SiteIconAt>(0)
     val segments = pulled.rest
     if (item.kind == MessageKind.Notice) {
         val text = buildAnnotatedString {
@@ -113,11 +128,11 @@ internal fun buildLine(
                 append(item.systemText ?: item.text)
                 if (segments.isNotEmpty()) {
                     append(' ')
-                    appendSegments(segments, inline, style, item.channel, selectable = selectable)
+                    appendSegments(segments, inline, style, item.channel, selectable = selectable, siteIcons = siteIcons)
                 }
             }
         }
-        return BuiltLine(text, inline, pulled.images, pulled.posts, pulled.gifs)
+        return BuiltLine(text, inline, pulled.images, pulled.posts, pulled.gifs, siteIcons = siteIcons)
     }
     if (item.kind == MessageKind.UserNotice && item.segments.isEmpty()) return BuiltLine(AnnotatedString(""), inline)
 
@@ -164,7 +179,7 @@ internal fun buildLine(
             textDecoration = if (deletedLook == DeletedMessages.StruckThrough) TextDecoration.LineThrough else null,
         )
         val giantAt = if (item.powerUp == PowerUp.GiantEmote && SpecialMessage.GiantEmote in style.specialMessages) segments.indexOfLast { it is Segment.EmoteSeg } else -1
-        withStyle(body) { appendSegments(segments, inline, style.withLinksFor(deletedLook), item.channel, giantAt, selectable) }
+        withStyle(body) { appendSegments(segments, inline, style.withLinksFor(deletedLook), item.channel, giantAt, selectable, siteIcons) }
         // Outside the body's style, so the name is not struck through with the text.
         item.deletedBy?.takeIf { deletedLook != null }?.let { mod ->
             append(' ')
@@ -176,7 +191,7 @@ internal fun buildLine(
     }
     // Without its place a name gets no paint, which would not be gray.
     val nameRange = (nameStart until nameEnd).takeIf { !it.isEmpty() && !grayedOut }
-    return BuiltLine(text, inline, pulled.images, pulled.posts, pulled.gifs, nameRange)
+    return BuiltLine(text, inline, pulled.images, pulled.posts, pulled.gifs, nameRange, siteIcons)
 }
 
 /**
@@ -220,12 +235,19 @@ private fun AnnotatedString.Builder.appendSegments(
     channel: String,
     giantAt: Int = -1,
     selectable: Boolean = false,
+    siteIcons: MutableList<SiteIconAt>? = null,
 ) {
     segments.forEachIndexed { i, seg ->
         when (seg) {
             is Segment.Text -> append(seg.text)
             is Segment.EmoteSeg -> appendEmote(seg, "e$i", inline, style, channel, giant = i == giantAt)
-            is Segment.Link -> appendLink(seg.url, LinkText.display(seg.text, style.shortLinks), style, selectable)
+            is Segment.Link -> {
+                if (style.siteIcons && siteIcons != null) SiteIcons.iconUrls(seg.url, style.siteIconSources)?.let { urls ->
+                    siteIcons += SiteIconAt(length, urls, style.linkColor)
+                    withStyle(SpanStyle(letterSpacing = SITE_ICON_SPACING.em)) { append(SITE_ICON_SPACE) }
+                }
+                appendLink(seg.url, LinkText.display(seg.text, style.shortLinks), style, selectable)
+            }
             is Segment.Mention -> {
                 val color = seg.login?.let { readableNameColor(seg.color, it, style.dark, style.nameColors, style.textBackground) } ?: Color.Unspecified
                 withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold)) { append(seg.name) }
@@ -236,6 +258,13 @@ private fun AnnotatedString.Builder.appendSegments(
         }
     }
 }
+
+/**
+ * The room for a site icon: two figure spaces, which no line breaks after, each about half an em
+ * wide. With [SITE_ICON_SPACING] they hold the icon and the gap to its link.
+ */
+private const val SITE_ICON_SPACE = "\u2007\u2007"
+private const val SITE_ICON_SPACING = 0.15f
 
 /** Annotation tag of a link's URL in a line built to be selected; see [buildLine]. */
 internal const val URL_TAG = "url"

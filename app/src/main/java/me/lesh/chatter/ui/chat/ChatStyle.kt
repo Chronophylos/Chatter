@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.R
 import me.lesh.chatter.emotes.HiddenEmotes
 import me.lesh.chatter.chat.ChatItem
@@ -25,6 +26,7 @@ import me.lesh.chatter.settings.LineSpacing
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.SpecialMessage
 import me.lesh.chatter.settings.TimestampFormat
+import me.lesh.chatter.settings.siteIconsAskedFrom
 import me.lesh.chatter.ui.theme.NameColorPalette
 import me.lesh.chatter.ui.theme.MAX_LUMA_ON_LIGHT
 import me.lesh.chatter.ui.theme.chatColor
@@ -67,6 +69,10 @@ data class ChatStyle(
     val postCard: PostCardStyle? = null,
     /** Whether long links are shortened to site and path start; see [LinkText]. */
     val shortLinks: Boolean = true,
+    /** Whether a link has its site's icon in front; see [me.lesh.chatter.chat.SiteIcons]. */
+    val siteIcons: Boolean = false,
+    /** Where [siteIcons] are asked from, the first first; never empty while [siteIcons] is on. */
+    val siteIconSources: List<SiteIconSource> = SiteIconSource.entries,
     /** Smallest emote size, to save data; see [me.lesh.chatter.net.DataSaving]. */
     val smallEmotes: Boolean = false,
     /** Frame rate animated emotes ask for; see [EmoteFrameRate]. */
@@ -154,7 +160,7 @@ fun ChatStyle.nameOf(login: String?, displayName: String?): String =
  * The chat style from the settings, shared by the chat screen and the bubble.
  *
  * [powerSave] is Android's battery saver and [saveData] Data Saver or the user's save-data choice
- * on metered networks. Both stop linked images, GIFs and post cards, like they still animated emotes;
+ * on metered networks. Both stop linked images, GIFs, post cards and site icons, like they still animated emotes;
  * [saveData] also loads emotes in their smallest size.
  */
 @Composable
@@ -178,7 +184,7 @@ fun rememberChatStyle(
         settings.fontSize, settings.lineSpacing, settings.emoteSize, settings.timestamps, settings.nameStyle, settings.highlightColor,
         settings.alternateBackground, settings.messageDividers,
         settings.nameColors, settings.haptics, postCardStyle(settings),
-        settings.inlineImages, settings.imageHosts, settings.showGifs, settings.fullLinks, settings.sevenTvPaints, settings.specialMessages, powerSave, saveData, emoteFrameRate, nicknames, hiddenEmotes, hiddenBadges, rewardNames, settings.deletedMessages, deletedText, deletedByText, deletedByNote, gestureLabels, dark, colors,
+        settings.inlineImages, settings.imageHosts, settings.showGifs, settings.fullLinks, settings.siteIcons, settings.siteIconSources, settings.siteIconOrder, settings.sevenTvPaints, settings.specialMessages, powerSave, saveData, emoteFrameRate, nicknames, hiddenEmotes, hiddenBadges, rewardNames, settings.deletedMessages, deletedText, deletedByText, deletedByNote, gestureLabels, dark, colors,
     ) {
         ChatStyle(
             fontSize = settings.fontSize,
@@ -210,6 +216,8 @@ fun rememberChatStyle(
             gifs = settings.showGifs && !powerSave && !saveData,
             postCard = postCardStyle(settings).takeIf { it.sites.isNotEmpty() && !powerSave && !saveData },
             shortLinks = !settings.fullLinks,
+            siteIcons = settings.siteIcons && settings.siteIconsAskedFrom.isNotEmpty() && !powerSave && !saveData,
+            siteIconSources = settings.siteIconsAskedFrom,
             smallEmotes = saveData,
             emoteFrameRate = emoteFrameRate,
             paints = settings.sevenTvPaints,

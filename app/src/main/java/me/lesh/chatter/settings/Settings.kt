@@ -4,6 +4,7 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.chat.Bot
 import me.lesh.chatter.chat.ImageLinks
 import me.lesh.chatter.chat.PostSite
+import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.ui.theme.NameColorPalette
 import me.lesh.chatter.upload.PresetUploader
@@ -61,6 +62,10 @@ data class PostCardSettings(
 
 /** A backup may list only some sites; the others get their defaults. */
 fun Settings.postCard(site: PostSite): PostCardSettings = postCards[site] ?: PostCardSettings.default(site)
+
+/** The icon services turned on, the first to ask first. */
+val Settings.siteIconsAskedFrom: List<SiteIconSource>
+    get() = SiteIconSource.ordered(siteIconOrder).filter { it in siteIconSources }
 
 /** Height of a chat line, as a multiple of the text size. */
 enum class LineSpacing(val factor: Float) { Compact(1.2f), Normal(1.45f), Roomy(1.75f) }
@@ -163,6 +168,13 @@ data class Settings(
     val postCards: Map<PostSite, PostCardSettings> = PostCardSettings.DEFAULTS,
     /** Write links in full instead of shortening them. */
     val fullLinks: Boolean = false,
+    /** Draw the site's icon in front of a link; see [me.lesh.chatter.chat.SiteIcons]. */
+    val siteIcons: Boolean = false,
+    /** The services [siteIcons] are asked from; see [siteIconsAskedFrom]. */
+    @SerialName("siteIconSourcesOff") @Serializable(OffList.SiteIcons::class)
+    val siteIconSources: Set<SiteIconSource> = SiteIconSource.entries.toSet(),
+    /** Every icon service, the first asked first, turned on or not; read through [siteIconsAskedFrom]. */
+    val siteIconOrder: List<SiteIconSource> = SiteIconSource.entries,
     /** Open web links over the app as a Custom Tab instead of switching to the browser. */
     val linksInApp: Boolean = true,
     /** With [linksInApp], links to the sites with cards still open in their app when it is installed. */

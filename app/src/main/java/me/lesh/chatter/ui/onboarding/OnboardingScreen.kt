@@ -67,6 +67,7 @@ import me.lesh.chatter.ui.settings.SettingsGroup
 import me.lesh.chatter.ui.settings.SiteItem
 import me.lesh.chatter.ui.settings.SwitchItem
 import me.lesh.chatter.ui.settings.TextSizeItem
+import me.lesh.chatter.ui.settings.siteIconItems
 import me.lesh.chatter.ui.settings.ThemeModeItem
 import me.lesh.chatter.ui.theme.isAppInDarkTheme
 import kotlinx.coroutines.launch
@@ -227,6 +228,7 @@ private fun LinksStep(settings: Settings, vm: MainViewModel) {
         }
     }
     PostPreview(settings, vm, text = R.string.onboarding_post_preview)
+    SettingsGroup { siteIconItems(settings, vm) }
 }
 
 /** What a step is about, above its points or settings; [art] goes on top. */

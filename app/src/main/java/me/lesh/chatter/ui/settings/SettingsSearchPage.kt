@@ -248,6 +248,13 @@ internal val SEARCH_INDEX: List<SearchEntry> by lazy {
         add(SearchEntry(R.string.settings_chat_above_links, browser, R.string.settings_chat_above_links_hint, shownWhen = partialScreen))
         add(SearchEntry(R.string.settings_posts_in_their_app, browser, R.string.settings_posts_in_their_app_hint, shownWhen = inApp))
         add(SearchEntry(R.string.settings_full_links, SearchPlace(SettingsPage.Browser, R.string.settings_group_link_text), R.string.settings_full_links_hint))
+        val linkText = SearchPlace(SettingsPage.Browser, R.string.settings_group_link_text)
+        add(SearchEntry(R.string.settings_site_icons, linkText, R.string.settings_site_icons_hint, also = listOf(R.string.search_also_favicon)))
+        add(SearchEntry(
+            R.string.settings_site_icon_sources, linkText, R.string.settings_site_icon_sources_hint,
+            also = listOf(R.string.search_also_favicon, R.string.settings_site_icons_duckduckgo, R.string.settings_site_icons_google),
+            shownWhen = ShownWhen(R.string.settings_site_icons) { s, _ -> s.siteIcons },
+        ))
         add(SearchEntry(R.string.settings_stats_reset, SearchPlace(SettingsPage.Stats), R.string.settings_stats_reset_hint))
         val storage = SearchPlace(SettingsPage.Storage)
         add(SearchEntry(R.string.storage_group, storage, also = listOf(R.string.storage_images, R.string.storage_emote_lists)))
