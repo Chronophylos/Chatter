@@ -103,12 +103,10 @@ after the push: get the subject right before committing.
 - **Wide screens show one chat.** On foldables, tablets and in landscape nothing opens beside the
   chat by default; a second pane only appears when the user opens one. App-wide buttons such as
   the inbox and settings sit at the top right.
-- **Short texts, with examples.** Write in short sentences and everyday words: "Show images from
-  links", not "Enable inline media rendering". A hint is one or two short sentences, an option
-  title a noun, and where a feature needs explaining a concrete example ("e.g. Write gg in xqc")
-  does it. A placeholder names what goes there (`<text>`), never a sample word like `test`.
-  Use a technical word only when no plain one fits, and a Twitch word only when people who use
-  Twitch know it (emote, mod, sub). The same goes for changelog lines, comments, commits and docs.
+- **Short texts, in Chatter's words.** Everything people read in the app, from labels to changelog
+  lines and the privacy policy, follows [docs/writing/rules.md](docs/writing/rules.md) and uses
+  the words in [docs/writing/terms.md](docs/writing/terms.md). Comments, commits and docs keep to
+  short sentences and everyday words too.
 - **The declarations follow the app.** When the app's network or storage behaviour changes,
   `docs/privacy-policy.html` and `docs/play-store/data-safety.md` change with it; a stale one is a
   policy violation.
