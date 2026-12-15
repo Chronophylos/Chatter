@@ -27,20 +27,26 @@ object LogReport {
 
     /**
      * What fits into the log field of a new GitHub issue: the device and as many of the newest
-     * lines as stay under [maxEncodedChars] once put into the link. GitHub refuses links much longer
-     * than 8 000 characters. [IssueLog.whole] is false when older lines had to be left out.
+     * lines as stay under [maxEncodedChars] once put into the link. [IssueLog.whole] is false when
+     * older lines had to be left out; the note above them then names [savedAs], the file in
+     * Downloads with the whole log, or else the clipboard.
      */
     fun forIssue(
         device: List<Pair<String, String>>,
         entries: List<AppLog.Entry>,
         full: Boolean,
-        maxEncodedChars: Int = ISSUE_LOG_CHARS,
+        savedAs: String? = null,
+        maxEncodedChars: Int = ISSUE_LINK_CHARS,
     ): IssueLog {
         val head = deviceText(device) + (if (full) FULL_NOTE else PRIVATE_NOTE) + "\n"
         val lines = entries.map { line(it, full) }
         val full = head + "\n" + lines.joinToString("\n")
         if (encodedLength(full) <= maxEncodedChars) return IssueLog(full, whole = true)
-        val note = "(Only the newest lines fit here. The whole log is in the clipboard.)\n"
+        val note = if (savedAs != null) {
+            "(Only the newest lines fit here. Attach the whole log under \"Log file\": Chatter saved it to Downloads as $savedAs.)\n"
+        } else {
+            "(Only the newest lines fit here. The whole log is in the clipboard.)\n"
+        }
         var budget = maxEncodedChars - encodedLength(head + "\n" + note)
         val kept = ArrayDeque<String>()
         for (line in lines.asReversed()) {
@@ -57,8 +63,12 @@ object LogReport {
     private const val PRIVATE_NOTE = "Log: private (no names, links or login)"
     private const val FULL_NOTE = "Log: full (with names and links, no login)"
 
-    /** Leaves room in the link for the template, the version and the phone. */
-    private const val ISSUE_LOG_CHARS = 6_500
+    /**
+     * The most a report may put into the link's fields, encoded. Someone logged out of GitHub goes
+     * through its login page with the whole link in `return_to`, and that page fails on a link of
+     * about 4 800 characters; 4 100 still passed. This leaves room for the rest of the link.
+     */
+    const val ISSUE_LINK_CHARS = 3_000
 
     private fun encodedLength(text: String) = uriEncodedLength(text)
 

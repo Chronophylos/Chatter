@@ -3,11 +3,11 @@ package me.lesh.chatter.crash
 import me.lesh.chatter.debug.LogReport
 
 /**
- * A crash put into the fields of a new GitHub issue. GitHub refuses links much longer than 8 000
- * characters, so a long trace keeps each error's first lines and drops the rest, and the log keeps
- * its newest lines. [whole] is false when something had to go; the whole crash then goes into the
- * clipboard for pasting. [version] and [android] are the crash's own, null if it does not say;
- * an update since may have changed them.
+ * A crash put into the fields of a new GitHub issue. The link has to stay short enough to survive
+ * GitHub's login (see [LogReport.ISSUE_LINK_CHARS]), so a long trace keeps each error's first lines
+ * and drops the rest, and the log keeps its newest lines. [whole] is false when something had to
+ * go; the whole crash then goes into the clipboard for pasting. [version] and [android] are the
+ * crash's own, null if it does not say; an update since may have changed them.
  */
 class CrashIssue(
     val title: String,
@@ -19,9 +19,6 @@ class CrashIssue(
 )
 
 object CrashReport {
-    /** Leaves room in the link for the template, the title, the version and the phone. */
-    private const val ISSUE_CHARS = 6_500
-
     /** The trace matters more, but the log should keep at least this much room when the trace is long. */
     private const val LOG_SHARE = 0.35
 
@@ -31,7 +28,7 @@ object CrashReport {
     /** An error message can quote a whole server answer. */
     private const val MAX_MESSAGE_CHARS = 400
 
-    fun forIssue(crash: Crash, maxEncodedChars: Int = ISSUE_CHARS): CrashIssue {
+    fun forIssue(crash: Crash, maxEncodedChars: Int = LogReport.ISSUE_LINK_CHARS): CrashIssue {
         val head = crash.text.substringBefore("\n\n").trim() + "\n\n"
         val logLines = crash.log.lines().filter { it.isNotBlank() }
         val logCost = encodedLength(logLines.joinToString("\n"))

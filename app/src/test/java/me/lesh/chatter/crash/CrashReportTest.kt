@@ -18,7 +18,8 @@ class CrashReportTest {
     @Test
     fun aShortCrashGoesInWhole() {
         val crash = crash(IllegalStateException("broken"), log = listOf("line one", "line two"))
-        val issue = CrashReport.forIssue(crash)
+        // A trace made in a test carries JUnit's frames, more than a link holds.
+        val issue = CrashReport.forIssue(crash, maxEncodedChars = 20_000)
         assertTrue(issue.whole)
         assertEquals("Crash: IllegalStateException", issue.title)
         assertTrue(issue.crash.startsWith("Time: 1970-01-01 00:00:01 UTC"))

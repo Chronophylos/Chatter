@@ -1701,6 +1701,7 @@
     <string name="debug_log_empty">Noch nichts</string>
     <string name="debug_log_saved">Log gespeichert</string>
     <string name="debug_log_save_failed">Log konnte nicht gespeichert werden</string>
+    <string name="debug_log_report_attach">Log in Downloads gespeichert. Hänge es im Formular an.</string>
     <string name="debug_log_report_clipboard">Das vollständige Log liegt in der Zwischenablage. Füge es ins Formular ein.</string>
     <string name="debug_log_clip_label">Chatter-Log</string>
     <string name="debug_log_search">Log durchsuchen</string>
