@@ -215,8 +215,16 @@ data class ChatItem(
     val watchStreak: Int? = null,
     /** Set on a message AutoMod holds back, shown to the mods deciding on it; see [AutoModHolds]. */
     val autoMod: AutoModHold? = null,
+    /** The temporary id the user's own message was shown under until Twitch confirmed it. */
+    val sentAs: String? = null,
 ) {
     val canReply: Boolean get() = (kind == MessageKind.Chat || kind == MessageKind.Action) && autoMod == null
+
+    /**
+     * The row's key in the chat. A sent message keeps its first key when Twitch's id replaces the
+     * temporary one; a new key would make the list drop the row and fade it in again.
+     */
+    val listKey: String get() = sentAs ?: id
 
     val segments: List<Segment> get() = body.segments
     val badges: List<Badge> get() = body.badges
