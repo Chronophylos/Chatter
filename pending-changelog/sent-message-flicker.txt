@@ -1,0 +1,1 @@
+patch: Stop a sent message from flickering shortly after it shows in the chat

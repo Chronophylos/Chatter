@@ -192,7 +192,7 @@ fun ChatList(
         snapshotFlow {
             val index = listState.firstVisibleItemIndex
             val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-            items.getOrNull(items.size - 1 - index)?.takeIf { it.id == row?.key }
+            items.getOrNull(items.size - 1 - index)?.takeIf { it.listKey == row?.key }
         }
             .filterNotNull()
             .distinctUntilChanged { a, b -> a.id == b.id }
@@ -203,7 +203,7 @@ fun ChatList(
         snapshotFlow {
             // Checked by key: a new message shifts every index before the layout catches up.
             listState.layoutInfo.visibleItemsInfo.mapNotNullTo(HashSet()) { row ->
-                items.getOrNull(items.size - 1 - row.index)?.takeIf { it.isMention && it.id == row.key }?.id
+                items.getOrNull(items.size - 1 - row.index)?.takeIf { it.isMention && it.listKey == row.key }?.id
             }
         }
             .filter { it.isNotEmpty() }
@@ -276,7 +276,7 @@ fun ChatList(
             val count = items.size
             items(
                 count = count,
-                key = { items[count - 1 - it].id },
+                key = { items[count - 1 - it].listKey },
                 contentType = { items[count - 1 - it].kind },
             ) { index ->
                 val item = items[count - 1 - index]

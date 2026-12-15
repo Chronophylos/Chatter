@@ -195,6 +195,8 @@ class IncomingMessagesTest {
         incoming.handle(line("@badges=;id=real-1 :tmi.twitch.tv USERSTATE #forsen"))
         advanceUntilIdle()
         assertEquals(listOf("real-1"), ids())
+        // The chat keeps the row it already drew.
+        assertEquals("local-1", buffers.messages("forsen").value.single().listKey)
         watcher.cancel()
     }
 

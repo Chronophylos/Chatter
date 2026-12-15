@@ -236,7 +236,7 @@ class MessageBuffers(
         if (index < 0) return
         known.remove(from)
         // Already there under its real id, e.g. from a faster history load.
-        if (!known.add(to)) buffer.removeAt(index) else buffer[index] = buffer[index].copy(id = to)
+        if (!known.add(to)) buffer.removeAt(index) else buffer[index] = buffer[index].copy(id = to, sentAs = from)
         reshape(channel)
     }
 
@@ -452,7 +452,8 @@ class MessageBuffers(
         state.latest = all.maxOfOrNull { it.timestamp }
         var alternate = true
         unique.forEach { item ->
-            val old = before[item.id]
+            // A sent message Twitch just confirmed is still filed under its temporary id.
+            val old = before[item.id] ?: item.sentAs?.let(before::get)
             alternate = old?.shown?.alternate ?: !alternate
             val shown = when {
                 item.alternate == alternate -> item

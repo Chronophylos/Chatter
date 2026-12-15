@@ -108,7 +108,7 @@ fun ThreadSheet(
                 val sheetStyle = style.over(MaterialTheme.colorScheme.surfaceContainerLow)
                 LazyColumn(reverseLayout = true, modifier = Modifier.weight(1f, fill = false).fillMaxWidth()) {
                     val count = thread.size
-                    items(count = count, key = { thread[count - 1 - it].id }) { index ->
+                    items(count = count, key = { thread[count - 1 - it].listKey }) { index ->
                         val item = thread[count - 1 - index]
                         MessageRow(item, sheetStyle, imageLoader, gesture, channel = item.sourceRoomId?.let(partners::get))
                     }
