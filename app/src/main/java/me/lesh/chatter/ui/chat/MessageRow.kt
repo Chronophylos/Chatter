@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -79,8 +80,10 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Dp
@@ -204,7 +207,6 @@ fun MessageRow(
             )
         }
     }
-    val lineHeight = remember(built, style) { lineHeightOf(built, style, emoteEm) }
 
     val firstMessage = item.isFirstMessage && SpecialMessage.FirstMessage in style.specialMessages
     val background = style.rowBackground(item)
@@ -348,17 +350,22 @@ fun MessageRow(
             val glyphColor = if (style.dark) MaterialTheme.colorScheme.onSurface.toArgb() else null
             val lineModifier = (if (!selectable) Modifier else Modifier.openLinksOnTap(built.text, textLayout, uriHandler::openUri))
                 .siteIcons(rememberSiteIconPictures(built.siteIcons, imageLoader, glyphColor), textLayout, style.fontSize.sp)
+            val bodyStyle = LocalTextStyle.current.copy(
+                fontSize = style.fontSize.sp,
+                lineHeight = style.lineHeight,
+                lineHeightStyle = LINES_FIT_EMOTES,
+            )
+            val bodyText = remember(built, style.lineSpacing, emoteEm) { built.bodyText(style.lineSpacing, emoteEm) }
             if (paint == null) {
                 Text(
-                    text = built.text,
+                    text = bodyText,
                     inlineContent = inlineContent,
-                    fontSize = style.fontSize.sp,
-                    lineHeight = lineHeight,
+                    style = bodyStyle,
                     onTextLayout = { textLayout.result = it },
                     modifier = lineModifier,
                 )
             } else {
-                PaintedLine(built, paint, inlineContent, rowStyle, lineHeight, imageLoader, lineModifier, onTextLayout = { textLayout.result = it })
+                PaintedLine(built, bodyText, paint, inlineContent, rowStyle, bodyStyle, imageLoader, lineModifier, onTextLayout = { textLayout.result = it })
             }
         }
         if ((built.images.isNotEmpty() || built.gifs.isNotEmpty()) && bodyShown) {
@@ -381,14 +388,67 @@ fun MessageRow(
 }
 
 /**
- * Compose takes the line height from the first line and forces it on every line, so an emote that
- * wraps further down would reach into the line above. Lines with emotes are as tall as one instead.
- * A giant emote is left out: lines that tall would tear the rest of the message apart.
+ * Each line is as tall as the line spacing asks, and a line with an emote as tall as its emote.
+ * Compose's usual mode gives every line of a message the same height, so one emote would either
+ * reach into the line above or spread all lines of the message as far apart as the emote is tall.
  */
-private fun lineHeightOf(built: BuiltLine, style: ChatStyle, emoteEm: Float): TextUnit {
-    val emotes = built.inline.values.any { it is InlineData.CheerData || (it is InlineData.EmoteData && !it.giant) }
-    return if (emotes && emoteEm > style.lineSpacing) (style.fontSize * emoteEm).sp else style.lineHeight
+private val LINES_FIT_EMOTES = LineHeightStyle.Default.copy(mode = LineHeightStyle.Mode.PerLine)
+
+/** Whether this badge, emote or cheer makes its line taller than [lineSpacing], in em. */
+private fun InlineData.tallerThan(lineSpacing: Float, emoteEm: Float): Boolean = when (this) {
+    is InlineData.BadgeData, is InlineData.ChannelData -> BADGE_EM > lineSpacing
+    is InlineData.CheerData -> emoteEm > lineSpacing
+    is InlineData.EmoteData -> giant || emoteEm > lineSpacing
 }
+
+/** The message text, with [withRunPerWord] from the first picture taller than the line on. */
+private fun BuiltLine.bodyText(lineSpacing: Float, emoteEm: Float): AnnotatedString {
+    val pictures = text.getStringAnnotations(0, text.length).filter { it.item in inline }
+    val firstTall = pictures.filter { inline.getValue(it.item).tallerThan(lineSpacing, emoteEm) }.minOfOrNull { it.start }
+        ?: return text
+    return text.withRunPerWord(firstTall, pictures.map { it.start until it.end })
+}
+
+/**
+ * StaticLayout hands a line's final height on to the next line while both lie in the same span
+ * run, so with [LINES_FIT_EMOTES] every line after an emote's line would stay as tall. A neutral
+ * size span ends a run wherever a line can break after [from], and that resets it. A span on every
+ * other word is enough, since a run ends where a span starts as well as where it ends.
+ *
+ * [pictures] are the badges and emotes, which stand in for their title. A title may have spaces,
+ * such as "1-Year Subscriber", and a run that ended inside it would measure the picture once for
+ * every piece. Text without spaces, such as Chinese, still breaks inside a run.
+ */
+internal fun AnnotatedString.withRunPerWord(from: Int, pictures: List<IntRange>): AnnotatedString {
+    val sorted = pictures.sortedBy { it.first }
+    var picture = 0
+    val runEnds = ArrayList<Int>()
+    var i = from
+    while (i < length) {
+        while (picture < sorted.size && sorted[picture].last < i) picture++
+        if (picture < sorted.size && i >= sorted[picture].first) {
+            i = sorted[picture].last + 1
+            continue
+        }
+        val char = this[i++]
+        val breakAfter = char.isWhitespace() || char in BREAKS_AFTER
+        if (breakAfter && i < length && !this[i].isWhitespace()) runEnds += i
+    }
+    if (runEnds.isEmpty()) return this
+    runEnds += length
+    return AnnotatedString.Builder(this).apply {
+        var start = from
+        runEnds.forEachIndexed { index, end ->
+            if (index % 2 == 0) addStyle(SAME_SIZE, start, end)
+            start = end
+        }
+    }.toAnnotatedString()
+}
+
+/** Where a line also breaks between two words: in links and hyphenated words. */
+private const val BREAKS_AFTER = "/-‐–—"
+
+private val SAME_SIZE = SpanStyle(fontSize = 1.em)
 
 /** The row's own tint over the chat: a mention, a highlight, a sub; transparent for most. */
 internal fun ChatStyle.rowBackground(item: ChatItem): Color {
@@ -423,10 +483,11 @@ private fun DrawScope.drawDivider(color: Color) {
 @Composable
 private fun PaintedLine(
     built: BuiltLine,
+    bodyText: AnnotatedString,
     paint: NamePaint,
     inlineContent: Map<String, InlineTextContent>,
     style: ChatStyle,
-    lineHeight: TextUnit,
+    textStyle: TextStyle,
     imageLoader: ImageLoader,
     modifier: Modifier,
     onTextLayout: (TextLayoutResult) -> Unit,
@@ -437,16 +498,15 @@ private fun PaintedLine(
         if (paint.kind == NamePaint.Kind.Image && image == null) null else NamePaintBrush(paint, image, style)
     }
     val density = LocalDensity.current
-    val text = remember(built, paint, brush, density, style) {
-        AnnotatedString.Builder(built.text).apply {
+    val text = remember(bodyText, paint, brush, density, style) {
+        AnnotatedString.Builder(bodyText).apply {
             addStyle(namePaintStyle(paint, brush, density, style), range.first, range.last + 1)
         }.toAnnotatedString()
     }
     Text(
         text = text,
         inlineContent = inlineContent,
-        fontSize = style.fontSize.sp,
-        lineHeight = lineHeight,
+        style = textStyle,
         onTextLayout = { layout ->
             brush?.place(layout, range)
             onTextLayout(layout)
