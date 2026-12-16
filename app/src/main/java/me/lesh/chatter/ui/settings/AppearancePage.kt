@@ -37,7 +37,6 @@ import me.lesh.chatter.chat.chatterName
 import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.emotes.twitchEmoteUrl
-import me.lesh.chatter.settings.EmoteSize
 import me.lesh.chatter.settings.LineSpacing
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.ThemeMode
@@ -81,7 +80,6 @@ internal fun AppearancePage(settings: Settings, vm: MainViewModel, open: (Settin
         item(R.string.settings_line_spacing) {
             SegmentedItem(R.string.settings_line_spacing, settings.lineSpacing, LINE_SPACINGS, vm::setLineSpacing)
         }
-        emoteSize(settings.emoteSize, vm::setEmoteSize)
         item(R.string.settings_message_dividers) {
             SwitchItem(
                 R.string.settings_message_dividers, settings.messageDividers,
@@ -236,17 +234,6 @@ internal val LINE_SPACINGS = listOf(
     LineSpacing.Roomy to R.string.line_spacing_roomy,
 )
 
-/** The same choice beside the chat preview and in the emote settings. */
-internal fun GroupScope.emoteSize(selected: EmoteSize, onSelect: (EmoteSize) -> Unit) {
-    item(R.string.settings_emote_size) {
-        SegmentedItem(R.string.settings_emote_size, selected, EMOTE_SIZES, onSelect)
-    }
-}
-
-private val EMOTE_SIZES = listOf(
-    EmoteSize.Normal to R.string.emote_size_normal,
-    EmoteSize.Large to R.string.emote_size_large,
-)
 
 internal val THEME_MODES = listOf(
     ThemeMode.System to R.string.theme_system,

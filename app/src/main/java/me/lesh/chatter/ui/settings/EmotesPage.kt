@@ -37,6 +37,7 @@ import me.lesh.chatter.badges.Badge
 import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.emotes.label
+import me.lesh.chatter.settings.EmoteSize
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
@@ -50,7 +51,9 @@ import me.lesh.chatter.ui.chat.isWellKnownBadge
 internal fun EmotesPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
     SettingsGroup(R.string.settings_group_emotes) {
         item(R.string.settings_emotes_enabled) { SwitchItem(R.string.settings_emotes_enabled, settings.emotesEnabled, vm::setEmotesEnabled, R.string.settings_emotes_new_messages_hint) }
-        emoteSize(settings.emoteSize, vm::setEmoteSize)
+        item(R.string.settings_emote_size) {
+            SegmentedItem(R.string.settings_emote_size, settings.emoteSize, EMOTE_SIZES, vm::setEmoteSize)
+        }
         item(R.string.settings_animated_emotes) { SwitchItem(R.string.settings_animated_emotes, settings.animatedEmotes, vm::setAnimatedEmotes) }
         // Only relevant while they animate.
         if (settings.animatedEmotes) {
@@ -402,3 +405,8 @@ internal fun providerPage(provider: Provider): SettingsSubPage = when (provider)
     Provider.Chatterino -> SettingsSubPage.ProviderChatterino
     Provider.Chatter -> SettingsSubPage.ProviderChatter
 }
+
+private val EMOTE_SIZES = listOf(
+    EmoteSize.Normal to R.string.emote_size_normal,
+    EmoteSize.Large to R.string.emote_size_large,
+)
