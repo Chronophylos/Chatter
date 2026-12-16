@@ -286,8 +286,9 @@ fun ChatList(
                     // Behind the row, whose own background is see-through, so the text stays readable.
                     if (item.id == flashing) Modifier.drawBehind { drawRect(flashColor, alpha = flash.value) } else Modifier,
                 )
-                // Where it was written; for a partner's message not the channel it arrived in.
-                val mark = item.sourceRoomId?.let(partners::get) ?: channels?.get(item.channel)
+                // Where it was written; for a partner's message not the channel it arrived in. A
+                // whisper was written in none.
+                val mark = if (item.whisper != null) null else item.sourceRoomId?.let(partners::get) ?: channels?.get(item.channel)
                 if (index == lineIndex) {
                     // Part of the row, not its own row: the keys stay the messages' and the line
                     // stays above its message.

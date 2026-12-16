@@ -52,6 +52,9 @@ internal fun MessagesPage(settings: Settings, vm: MainViewModel, open: (Settings
                 modifier = Modifier.tileClickable { open(SettingsSubPage.SpecialMessages) },
             )
         }
+        item(R.string.settings_whispers_in_chat) {
+            SwitchItem(R.string.settings_whispers_in_chat, settings.whispersInChat, vm::setWhispersInChat)
+        }
     }
     SettingsGroup(R.string.settings_group_history) {
         item(R.string.settings_message_limit) {

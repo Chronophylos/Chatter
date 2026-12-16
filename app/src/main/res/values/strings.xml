@@ -1172,6 +1172,7 @@
     <string name="settings_special_messages">Special messages</string>
     <string name="settings_special_messages_examples">Giant emotes, effects, rewards</string>
     <string name="settings_special_messages_on">%1$d of %2$d on</string>
+    <string name="settings_whispers_in_chat">Whispers in chat</string>
     <string name="special_giant_emotes">Giant emotes</string>
     <string name="special_giant_emotes_hint">Emotes enlarged with Bits</string>
     <string name="special_highlighted">Highlighted messages</string>
@@ -1531,6 +1532,9 @@
     <string name="notif_not_listening_login">Your login has expired. Log in again.</string>
     <string name="whisper_sent">Whisper sent to %1$s</string>
     <string name="whisper_reply_title">Whisper to %1$s</string>
+    <string name="whisper_line_received">Whisper received</string>
+    <string name="whisper_line_sent">Whisper sent</string>
+    <string name="whisper_line_to">to</string>
     <string name="inbox_you">You</string>
     <string name="whisper_chat_empty">Say hi to %1$s</string>
     <string name="whisper_chat_empty_hint">New whispers between you appear here</string>

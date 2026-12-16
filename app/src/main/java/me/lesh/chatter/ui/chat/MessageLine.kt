@@ -79,6 +79,8 @@ internal sealed interface InlineData {
     data class EmoteData(val seg: Segment.EmoteSeg, val giant: Boolean = false) : InlineData
     /** Not clickable: the emote card would offer to type "Cheer100" into the input. */
     data class CheerData(val picture: Emote) : InlineData
+    /** A sign of a whisper shown in the chat, drawn in [tint]. */
+    data class WhisperData(val glyph: WhisperGlyph, val tint: Color) : InlineData
 }
 
 // SimpleDateFormat is not thread-safe: one per pattern and thread.
@@ -91,6 +93,13 @@ private fun formatTime(pattern: String, at: Long): String =
 
 /** Placeholder id of the channel picture; see [appendChannel]. */
 internal const val CHANNEL_ID = "c"
+
+/** The signs on a whisper's line: its mark in front, and the arrow between the two names. */
+internal enum class WhisperGlyph { Received, Sent, To }
+
+/** Placeholder ids of a whisper's mark and arrow. */
+private const val WHISPER_MARK_ID = "w"
+private const val WHISPER_TO_ID = "wt"
 
 /** The picture of the message's channel, at the start of the line. */
 internal fun AnnotatedString.Builder.appendChannel(channel: ChannelMark) {
@@ -148,6 +157,12 @@ internal fun buildLine(
             }
             append(' ')
         }
+        item.whisper?.let { whisper ->
+            inline[WHISPER_MARK_ID] = InlineData.WhisperData(if (whisper.outgoing) WhisperGlyph.Sent else WhisperGlyph.Received, style.secondaryText)
+            // TalkBack reads the placeholder's text in place of the picture.
+            appendInlineContent(WHISPER_MARK_ID, if (whisper.outgoing) style.whisperSentText else style.whisperReceivedText)
+            append(' ')
+        }
         item.badges.forEachIndexed { i, badge ->
             if (badge.kind in style.hiddenBadges) return@forEachIndexed
             val id = "b$i"
@@ -164,6 +179,15 @@ internal fun buildLine(
             }
         }
         nameEnd = length
+        item.whisper?.let { whisper ->
+            // An icon rather than "→", which most fonts set below the middle of the names.
+            inline[WHISPER_TO_ID] = InlineData.WhisperData(WhisperGlyph.To, style.secondaryText)
+            append(' ')
+            appendInlineContent(WHISPER_TO_ID, style.whisperToText)
+            append(' ')
+            val toColor = readableNameColor(whisper.toColor, whisper.toLogin, style.dark, style.nameColors, style.textBackground)
+            withStyle(SpanStyle(color = toColor, fontWeight = FontWeight.Bold)) { append(style.nameOf(whisper.toLogin, whisper.toDisplayName)) }
+        }
         if (textReplaced) {
             append(": ")
             withStyle(SpanStyle(color = style.secondaryText, fontStyle = FontStyle.Italic)) {

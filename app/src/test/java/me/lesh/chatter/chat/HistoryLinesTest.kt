@@ -67,6 +67,8 @@ class HistoryLinesTest {
         assertTrue(history.deletes(live("1", "bob", 4_999)))
         assertFalse("back from the timeout", history.deletes(live("2", "bob", 5_001)))
         assertFalse("somebody else", history.deletes(live("3", "alice", 4_999)))
+        val whisper = live("4", "bob", 4_999).copy(whisper = WhisperLine("me", "Me", null, outgoing = false, partnerUserId = null))
+        assertFalse("a whisper of bob's in the chat", history.deletes(whisper))
 
         assertEquals(
             listOf("1"),

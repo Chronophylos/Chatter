@@ -185,6 +185,8 @@ data class Settings(
     val linksFullScreen: Boolean = false,
     /** With [linksInApp], the chat shrinks to the space above the sheet, so its newest lines stay in view. */
     val chatAboveLinks: Boolean = true,
+    /** Whispers of the active account also show in every open chat, besides the inbox. */
+    val whispersInChat: Boolean = true,
     /** Pictures, GIFs and post cards in the messages of the user card; off leaves them links. */
     val userCardAttachments: Boolean = true,
     /** Leave out linked images, animation and sharp emotes on metered networks. */

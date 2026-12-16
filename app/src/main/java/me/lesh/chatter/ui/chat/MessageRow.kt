@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.preferredFrameRate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -113,6 +114,15 @@ import me.lesh.chatter.settings.DeletedMessages
 import me.lesh.chatter.settings.SpecialMessage
 
 private const val BADGE_EM = 1.35f
+
+/** A whisper's signs are glyphs rather than pictures, so they stay near the text's size. */
+private val WhisperGlyph.em: Float get() = if (this == WhisperGlyph.To) 1f else 1.15f
+
+private val WhisperGlyph.icon: Int get() = when (this) {
+    WhisperGlyph.Received -> R.drawable.ic_drafts
+    WhisperGlyph.Sent -> R.drawable.ic_outgoing_mail
+    WhisperGlyph.To -> R.drawable.ic_arrow_right_alt
+}
 /** Height of a site icon in front of a link, a little taller than the letters. */
 private const val SITE_ICON_EM = 1.1f
 private val SITE_ICON_CORNER = 3.dp
@@ -399,6 +409,7 @@ private fun InlineData.tallerThan(lineSpacing: Float, emoteEm: Float): Boolean =
     is InlineData.BadgeData, is InlineData.ChannelData -> BADGE_EM > lineSpacing
     is InlineData.CheerData -> emoteEm > lineSpacing
     is InlineData.EmoteData -> giant || emoteEm > lineSpacing
+    is InlineData.WhisperData -> glyph.em > lineSpacing
 }
 
 /** The message text, with [withRunPerWord] from the first picture taller than the line on. */
@@ -450,10 +461,12 @@ private const val BREAKS_AFTER = "/-‐–—"
 
 private val SAME_SIZE = SpanStyle(fontSize = 1.em)
 
-/** The row's own tint over the chat: a mention, a highlight, a sub; transparent for most. */
+/** The row's own tint over the chat: a mention, a highlight, a sub, a whisper; transparent for most. */
 internal fun ChatStyle.rowBackground(item: ChatItem): Color {
     val firstMessage = item.isFirstMessage && SpecialMessage.FirstMessage in specialMessages
     return when {
+        // Never a mention or a rule's match: those are only looked for in channel messages.
+        item.whisper != null -> whisperBackground
         item.highlight == ChatItem.MENTION_HIGHLIGHT -> mentionBackground
         // A rule's own color beats the mention color.
         item.highlight != null -> Color(item.highlight).copy(alpha = HIGHLIGHT_ALPHA)
@@ -735,6 +748,18 @@ private fun inlineFor(
                     hapticFeedbackEnabled = haptics,
                 ),
             ),
+        )
+    }
+    // Centered on the letters, not the line: a line spaced wider than the text would put a sign
+    // centered on it below the middle of the names.
+    is InlineData.WhisperData -> InlineTextContent(
+        Placeholder(data.glyph.em.em, data.glyph.em.em, PlaceholderVerticalAlign.TextCenter),
+    ) {
+        Icon(
+            painter = painterResource(data.glyph.icon),
+            contentDescription = null,
+            tint = data.tint,
+            modifier = Modifier.fillMaxSize(),
         )
     }
     is InlineData.CheerData -> InlineTextContent(

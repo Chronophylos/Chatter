@@ -36,4 +36,5 @@ fun ReadMark.unseenIn(items: List<ChatItem>): Unseen? {
     return Unseen(first, count, cutOff = at < 0 && after == 0)
 }
 
-private val ChatItem.isMissable: Boolean get() = kind != MessageKind.Notice && !isOwn
+// A whisper is no news of the channel; the inbox counts it.
+private val ChatItem.isMissable: Boolean get() = kind != MessageKind.Notice && !isOwn && whisper == null

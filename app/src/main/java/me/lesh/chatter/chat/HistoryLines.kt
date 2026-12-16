@@ -49,6 +49,7 @@ class HistoryLines(lines: List<String>) {
     /** Whether a moderator deleted [item]. What its author wrote after a timeout stays. */
     fun deletes(item: ChatItem): Boolean {
         if (item.id in deletedIds) return true
+        if (item.whisper != null) return false
         val cleared = clearedLogins[item.login ?: return false] ?: return false
         // The two clocks are up to half a second apart, and a message from the history has the
         // service's time; see MessageBuilder.
