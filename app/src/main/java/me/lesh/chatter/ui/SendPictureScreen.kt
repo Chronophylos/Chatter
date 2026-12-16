@@ -95,6 +95,7 @@ fun SendPictureScreen(vm: MainViewModel) {
     val info by vm.channelInfo.collectAsStateWithLifecycle()
     val targets = vm.uploaderSetup.collectAsStateWithLifecycle().value.targets
     val connection by vm.connection.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var choosingChannel by rememberSaveable { mutableStateOf(false) }
     var choosingUploader by rememberSaveable { mutableStateOf(false) }
     var addingChannel by rememberSaveable { mutableStateOf(false) }
@@ -218,6 +219,7 @@ fun SendPictureScreen(vm: MainViewModel) {
                         recentlySent = { emptyList() },
                         onReuseSent = {},
                         attachedLength = (sender.uploaded?.link?.length ?: LINK_ROOM) + 1,
+                        alwaysCountCharacters = settings.alwaysCountCharacters,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

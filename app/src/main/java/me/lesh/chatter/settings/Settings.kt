@@ -147,6 +147,8 @@ data class Settings(
     val mentionWithAt: Boolean = true,
     /** A strip of the build's icon at the left of the input; only offered in Dev and Nightly. */
     val buildStripe: Boolean = true,
+    /** Characters left shown in the input from the first one typed, not only near Twitch's limit. */
+    val alwaysCountCharacters: Boolean = false,
     val deletedMessages: DeletedMessages = DeletedMessages.StruckThrough,
     /** Check GitHub daily for a newer version; only in the GitHub APK. */
     val updateCheck: Boolean = true,

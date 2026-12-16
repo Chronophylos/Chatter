@@ -22,6 +22,7 @@ import me.lesh.chatter.chat.BotUsage
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.ChatRole
 import me.lesh.chatter.chat.MessageKind
+import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.chat.TwitchCommands
 import me.lesh.chatter.chat.UsageForm
 import me.lesh.chatter.settings.ThemeMode
@@ -33,7 +34,8 @@ import me.lesh.chatter.ui.theme.ChatterTheme
  * it, Twitch's while a mod types its name, and /timeout at its length. Answering someone, the reply
  * lies between the names and the hint, out or pulled down, and right on the input before anything
  * is typed. And while the chat reconnects: the send button with its cloud, and with a message
- * waiting for the connection.
+ * waiting for the connection. In slow mode, the send button's seconds in their ring, two thirds
+ * left; and the characters left, counted from the first one.
  */
 
 private val REMIND_HINT = ArgumentHint(
@@ -68,6 +70,8 @@ private fun Typing(
     tucked: Boolean = false,
     connected: Boolean = true,
     sending: Boolean = false,
+    slowWait: SlowWait? = null,
+    alwaysCountCharacters: Boolean = false,
 ) {
     ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
         val context = LocalContext.current
@@ -92,6 +96,10 @@ private fun Typing(
                     tuckedHint = hint?.command?.takeIf { tucked },
                     connected = connected,
                     sending = sending,
+                    slowWait = slowWait,
+                    alwaysCountCharacters = alwaysCountCharacters,
+                    // A fixed time, so the ring is drawn alike on every run.
+                    clock = { NOW },
                 )
             }
         }
@@ -179,3 +187,23 @@ fun ReplyingWithCommandTucked() = Typing("!remind ", NAMES, REMIND_HINT, dark = 
 @Preview(widthDp = 400)
 @Composable
 fun Replying() = Typing("", emptyList(), null, dark = false, replyTo = ANSWERED)
+
+private const val NOW = 1_800_000_000_000L
+
+/** Ten of thirty seconds gone. */
+private fun slowWait() = SlowWait(NOW - 10_000, NOW + 20_000)
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun SlowModeLight() = Typing("gg that was close", emptyList(), null, dark = false, slowWait = slowWait())
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun SlowModeDark() = Typing("gg that was close", emptyList(), null, dark = true, slowWait = slowWait())
+
+@PreviewTest
+@Preview(widthDp = 400)
+@Composable
+fun CountingCharacters() = Typing("gg that was close", emptyList(), null, dark = false, alwaysCountCharacters = true)

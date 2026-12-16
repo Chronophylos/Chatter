@@ -1,0 +1,1 @@
+minor: Show slow mode's wait as a ring around the send button that runs out with the seconds

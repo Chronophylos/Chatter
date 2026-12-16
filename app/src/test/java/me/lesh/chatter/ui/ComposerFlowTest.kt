@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -494,11 +495,11 @@ class ComposerFlowTest {
         showChannel(Fixture.FORSEN)
         type("slow")
         send().finish()
-        assertTrue(composer.sendWaitUntil > 0)
+        assertNotNull(composer.sendWait)
 
         switchTo("second")
-        assertEquals(0L, composer.sendWaitUntil)
+        assertNull(composer.sendWait)
         switchTo("me")
-        assertTrue(composer.sendWaitUntil > 0)
+        assertNotNull(composer.sendWait)
     }
 }
