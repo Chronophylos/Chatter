@@ -1,0 +1,1 @@
+minor: Count down the characters left from the first one, with Character counter under Settings → Typing

@@ -54,6 +54,7 @@ import me.lesh.chatter.chat.SavedMessage
 import me.lesh.chatter.chat.SendLimits
 import me.lesh.chatter.chat.ScheduledMessage
 import me.lesh.chatter.chat.SendResult
+import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.irc.awaitConnected
 import me.lesh.chatter.chat.WhisperResult
 import me.lesh.chatter.crash.Crash
@@ -471,8 +472,8 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     val draftPages: Set<String> get() = composer.draftPages
     /** See [Composer.sendChannel]. */
     val sendChannel: String? get() = composer.sendChannel
-    /** When the user may write in [sendChannel] again; 0 if now. */
-    val sendWaitUntil: Long get() = composer.sendWaitUntil
+    /** See [Composer.sendWait]. */
+    val sendWait: SlowWait? get() = composer.sendWait
     /** See [Composer.sendingShown]. */
     val sendingShown: Boolean get() = composer.sendingShown
     /** See [Composer.draftShown]. */
@@ -1337,6 +1338,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setMentionWithAt(v: Boolean) = saveSetting { setMentionWithAt(v) }
 
     fun setBuildStripe(v: Boolean) = saveSetting { setBuildStripe(v) }
+    fun setAlwaysCountCharacters(v: Boolean) = saveSetting { setAlwaysCountCharacters(v) }
     fun setReadOnly(v: Boolean) = saveSetting { setReadOnly(v) }
     fun setUserSuggestions(v: Boolean) = saveSetting { setUserSuggestions(v) }
     fun setBotCommands(bot: Bot, on: Boolean) = saveSetting { setBotCommands(bot, on) }

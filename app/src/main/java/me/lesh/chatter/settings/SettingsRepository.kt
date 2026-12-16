@@ -92,6 +92,7 @@ class SettingsRepository(
     }
     suspend fun setMentionWithAt(v: Boolean) = edit { it[MENTION_WITH_AT] = v }
     suspend fun setBuildStripe(v: Boolean) = edit { it[BUILD_STRIPE] = v }
+    suspend fun setAlwaysCountCharacters(v: Boolean) = edit { it[ALWAYS_COUNT_CHARACTERS] = v }
     suspend fun setReadOnly(v: Boolean) = edit { it[READ_ONLY] = v }
     suspend fun setDeletedMessages(v: DeletedMessages) = edit { it[DELETED_MESSAGES] = v.name }
     suspend fun setUpdateCheck(v: Boolean) = edit { it[UPDATE_CHECK] = v }

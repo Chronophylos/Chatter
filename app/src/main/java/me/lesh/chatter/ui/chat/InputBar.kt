@@ -107,6 +107,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -158,6 +159,7 @@ import me.lesh.chatter.chat.ChatRestriction
 import me.lesh.chatter.chat.Penalty
 import me.lesh.chatter.chat.RoomState
 import me.lesh.chatter.chat.SendLimits
+import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.ui.Suggestion
 import me.lesh.chatter.ui.channels.ChannelAvatar
 import me.lesh.chatter.ui.theme.readableNameColor
@@ -200,10 +202,12 @@ import androidx.compose.ui.geometry.Size
  * [onCoveredHeight] gets the input's height without the reply, which floats over the chat instead
  * of pushing it up.
  *
- * Twitch's limits are shown before sending: remaining characters for long messages, slow mode
- * seconds on the send button ([waitUntil]), and a [restriction] instead of the placeholder. A
+ * Twitch's limits are shown before sending: remaining characters for long messages, or for every
+ * message with [alwaysCountCharacters], slow mode ([slowWait]) as seconds on the send button with a
+ * ring around it running out, and a [restriction] instead of the placeholder. A
  * timeout ([penalty]) counts down there too and turns sending off until it ends; a ban only says
  * so, since Twitch does not announce when it is lifted and a message is the only way to find out.
+ * Both count down by [clock], which a preview fixes so it draws alike every time.
  *
  * While the input is empty three dots in it open a menu over the chat, growing out of them. It
  * holds the user's last messages ([recentlySent]), of which a tap puts one back into the input
@@ -252,7 +256,8 @@ fun InputBar(
     onReuseSent: (String) -> Unit,
     modifier: Modifier = Modifier,
     replyStarts: Int = 0,
-    waitUntil: Long = 0L,
+    slowWait: SlowWait? = null,
+    alwaysCountCharacters: Boolean = false,
     restriction: ChatRestriction? = null,
     penalty: Penalty? = null,
     sendChannels: List<String> = emptyList(),
@@ -281,6 +286,7 @@ fun InputBar(
     draftShown: Int = 0,
     connected: Boolean = true,
     sending: Boolean = false,
+    clock: () -> Long = System::currentTimeMillis,
 ) {
     val stripe = buildStripe && BuildStripe.offered
     val choosing = sendChannels.size > 1 && sendChannel != null
@@ -295,20 +301,22 @@ fun InputBar(
     )
     // Starting a reply opens the keyboard, so one tap on a message is enough to start typing.
     LaunchedEffect(replyStarts) { if (replyTo != null && enabled) focus.requestFocus() }
-    var waitLeft by remember { mutableIntStateOf(0) }
-    LaunchedEffect(waitUntil) {
-        while (true) {
-            val left = ((waitUntil - System.currentTimeMillis() + 999) / 1000).toInt().coerceAtLeast(0)
-            waitLeft = left
-            if (left == 0) break
-            delay(250)
+    // Set at once rather than on the first tick, so the button never shows Send for a frame.
+    var waitLeft by remember(slowWait) { mutableIntStateOf(slowWait?.secondsLeft(clock()) ?: 0) }
+    LaunchedEffect(slowWait) {
+        while (slowWait != null) {
+            val ahead = slowWait.until - clock()
+            waitLeft = slowWait.secondsLeft(clock())
+            if (ahead <= 0) break
+            // To the next whole second, so the number and the ring end together.
+            delay((ahead - 1) % 1000 + 1)
         }
     }
     val timedOutUntil = (penalty as? Penalty.TimedOut)?.until ?: 0L
     var timeoutLeft by remember { mutableLongStateOf(0L) }
     LaunchedEffect(timedOutUntil) {
         while (true) {
-            val left = ((timedOutUntil - System.currentTimeMillis() + 999) / 1000).coerceAtLeast(0)
+            val left = ((timedOutUntil - clock() + 999) / 1000).coerceAtLeast(0)
             timeoutLeft = left
             if (left == 0L) break
             delay(250)
@@ -698,7 +706,7 @@ fun InputBar(
                 panels.toggle()
             }
             val showsTimeout = timeoutLeft > 0 && value.text.isNotEmpty()
-            val showsCounter = length >= SendLimits.COUNTER_FROM
+            val showsCounter = length >= if (alwaysCountCharacters) 1 else SendLimits.COUNTER_FROM
             val trailing: (@Composable () -> Unit)? = if (!offersMenu && !showsTimeout && !showsCounter) null else {
                 {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -746,6 +754,8 @@ fun InputBar(
                     SendButton(
                         canSend = sendable,
                         waitLeft = if (planning) 0 else waitLeft,
+                        slowWait = slowWait,
+                        clock = clock,
                         planning = planning,
                         // A planned message goes out on its own later, connected or not.
                         connected = connected || planning,
@@ -1006,7 +1016,8 @@ private fun InputField(
 
 /**
  * Filled once there is something to send, and squarer while pressed (Expressive). While [planning]
- * it shows the clock of sending later.
+ * it shows the clock of sending later. During [slowWait] it shows the seconds left, in a ring that
+ * runs out with them.
  *
  * Without the chat [connected] it stays usable but quiet, with a cloud, and a ring runs around it
  * while a message is [waitingForConnection]. When the connection is back it fills again with a
@@ -1017,6 +1028,8 @@ private fun InputField(
 private fun SendButton(
     canSend: Boolean,
     waitLeft: Int,
+    slowWait: SlowWait?,
+    clock: () -> Long,
     planning: Boolean,
     connected: Boolean,
     waitingForConnection: Boolean,
@@ -1089,7 +1102,9 @@ private fun SendButton(
                 else -> Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
             }
         }
-        if (waitingForConnection) {
+        if (waitLeft > 0 && slowWait != null) {
+            SlowModeRing(slowWait, clock)
+        } else if (waitingForConnection) {
             CircularProgressIndicator(
                 color = colors.primary,
                 trackColor = Color.Transparent,
@@ -1099,6 +1114,32 @@ private fun SendButton(
             )
         }
     }
+}
+
+/**
+ * What is left of [wait], shrinking by about a degree at a time: smooth for a short wait, while a
+ * long one wakes the screen only every few seconds rather than on every frame.
+ */
+@Composable
+private fun SlowModeRing(wait: SlowWait, clock: () -> Long) {
+    var now by remember(wait) { mutableLongStateOf(clock()) }
+    LaunchedEffect(wait) {
+        val step = ((wait.until - wait.from) / 360).coerceAtLeast(16)
+        while (now < wait.until) {
+            delay(step.coerceAtMost(wait.until - now))
+            now = clock()
+        }
+    }
+    CircularProgressIndicator(
+        // Read while drawing, so a frame redraws the ring and recomposes nothing.
+        progress = { wait.shareLeft(now) },
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = Color.Transparent,
+        strokeWidth = 2.5.dp,
+        gapSize = 0.dp,
+        // The button below already says the seconds left.
+        modifier = Modifier.size(40.dp).clearAndSetSemantics {},
+    )
 }
 
 /** How far the send button grows when the connection is back, before it settles. */

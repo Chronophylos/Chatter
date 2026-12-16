@@ -63,6 +63,9 @@ internal fun TypingPage(settings: Settings, vm: MainViewModel, open: (SettingsSu
         }
         SettingsGroup(R.string.settings_group_input) {
             item { Box(Modifier.padding(12.dp)) { InputPreview(settings, vm) } }
+            item(R.string.settings_always_count_characters) {
+                SwitchItem(R.string.settings_always_count_characters, settings.alwaysCountCharacters, vm::setAlwaysCountCharacters, R.string.settings_always_count_characters_hint)
+            }
             if (BuildStripe.offered) {
                 item(R.string.settings_build_stripe) {
                     SwitchItem(R.string.settings_build_stripe, settings.buildStripe, vm::setBuildStripe, R.string.settings_build_stripe_hint)
@@ -108,6 +111,7 @@ private fun InputPreview(settings: Settings, vm: MainViewModel) {
             chatModes = modes,
             onChatModes = { modes = it },
             buildStripe = settings.buildStripe,
+            alwaysCountCharacters = settings.alwaysCountCharacters,
             // So the menu shows it; a tap here picks nothing.
             onPickPicture = {},
             onTakePhoto = {},

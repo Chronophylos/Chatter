@@ -31,6 +31,18 @@ class SendLimitsTest {
     }
 
     @Test
+    fun slowWaitRunsOutFromFullToNothing() {
+        val wait = SlowWait(from = 10_000, until = 40_000)
+        assertEquals(1f, wait.shareLeft(10_000), 0f)
+        assertEquals(0.5f, wait.shareLeft(25_000), 0f)
+        assertEquals(0f, wait.shareLeft(40_000), 0f)
+        assertEquals("a clock behind the send time shows it full", 1f, wait.shareLeft(5_000), 0f)
+        assertEquals(30, wait.secondsLeft(10_000))
+        assertEquals("the last second shows as one", 1, wait.secondsLeft(39_999))
+        assertEquals(0, wait.secondsLeft(45_000))
+    }
+
+    @Test
     fun subscriberOnlyChatIsNamedToThoseWhoAreNot() {
         val subs = RoomState(subsOnly = true)
         assertEquals(ChatRestriction.SubsOnly, SendLimits.restriction(subs, ChatRole.Viewer, subscribed = false))

@@ -12,6 +12,16 @@ sealed interface Penalty {
     data object Banned : Penalty
 }
 
+/** Slow mode holding the user back after a message, from [from] to [until], in epoch milliseconds. */
+data class SlowWait(val from: Long, val until: Long) {
+    /** How much of the wait is still ahead at [now], from 1 when it starts to 0 when it ends. */
+    fun shareLeft(now: Long): Float =
+        if (until <= from) 0f else ((until - now).toFloat() / (until - from)).coerceIn(0f, 1f)
+
+    /** Whole seconds left at [now], rounded up, so the last second shows as 1 rather than 0. */
+    fun secondsLeft(now: Long): Int = ((until - now + 999) / 1000).toInt().coerceAtLeast(0)
+}
+
 /**
  * Twitch's message limits, checked before sending. Twitch enforces them itself; this only spares
  * the user writing a message to find out.

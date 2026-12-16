@@ -13,6 +13,7 @@ import me.lesh.chatter.chat.CommandParser
 import me.lesh.chatter.chat.Refusal
 import me.lesh.chatter.chat.SavedReply
 import me.lesh.chatter.chat.SendResult
+import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.ui.chat.PlannedTime
 import kotlinx.coroutines.CoroutineScope
@@ -146,10 +147,10 @@ internal class Composer(
      * When slow mode lets the user write again, per account and channel: it holds back only the
      * account that wrote. Only this window's messages are known.
      */
-    private val slowUntil = mutableStateMapOf<Pair<String?, String>, Long>()
+    private val slowWaits = mutableStateMapOf<Pair<String?, String>, SlowWait>()
 
-    /** When the user may write in [sendChannel] again; 0 if now. */
-    val sendWaitUntil: Long get() = sendChannel?.let { slowUntil[account to it] } ?: 0L
+    /** Slow mode's wait in [sendChannel] after the user's last message there, which may be over. */
+    val sendWait: SlowWait? get() = sendChannel?.let { slowWaits[account to it] }
 
     /**
      * Shows [page], which reads [channels]. False if nothing changed. The same page with other
@@ -229,7 +230,7 @@ internal class Composer(
                             val at = now()
                             sent[writer to channel] = Sent(text, writer, channel, page, submitted.replyTo, at, sendId)
                             val slow = outbox.slowSeconds(channel)
-                            if (slow > 0) slowUntil[writer to channel] = at + slow * 1000L
+                            if (slow > 0) slowWaits[writer to channel] = SlowWait(at, at + slow * 1000L)
                         }
                         clearSent(writer, page, submitted)
                     }
@@ -285,7 +286,7 @@ internal class Composer(
         val refused = sent.remove(key) ?: return
         if (now() - refused.at > REFUSAL_WINDOW_MS) return
         // A refused message started no slow mode.
-        slowUntil.remove(refused.account to channel)
+        slowWaits.remove(refused.account to channel)
         if (refused.account != account) {
             refused.account?.let { id -> updateOtherDraft(id, refused.page) { refused.takenBackInto(it) } }
         } else if (refused.page == shownPage) {
