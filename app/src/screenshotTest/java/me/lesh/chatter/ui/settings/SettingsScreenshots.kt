@@ -83,7 +83,7 @@ private fun SettingsSubmenu(title: Int, content: @Composable () -> Unit) {
 @PreviewTest @Preview(widthDp = 360, heightDp = 840, locale = "de")
 @Composable fun RestrictedBatteryGerman() = SettingsSubmenu(R.string.settings_notifications) {
     BackgroundCard(stop = null, battery = BatteryRestrictions(restricted = true)) {}
-    MentionSettings(Settings(mentionKeywords = listOf("chatter")), open = {}, onSenderAvatars = {}, onBubbles = {})
+    MentionSettings(Settings(), open = {}, onSenderAvatars = {}, onBubbles = {})
 }
 
 @PreviewTest @Preview(widthDp = 360, locale = "de")

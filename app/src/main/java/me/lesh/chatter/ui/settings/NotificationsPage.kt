@@ -112,7 +112,6 @@ internal fun MentionSettings(
                 modifier = Modifier.tileClickable { open(SettingsSubPage.MentionChannels) },
             )
         }
-        highlightedWords(settings, open)
         item(R.string.settings_sender_avatars) {
             SwitchItem(
                 R.string.settings_sender_avatars, settings.senderAvatars,

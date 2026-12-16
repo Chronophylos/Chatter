@@ -37,23 +37,18 @@ import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 
-/** Both entry points open the same list and return to the page that opened it. */
-internal fun GroupScope.highlightedWords(settings: Settings, open: (SettingsSubPage) -> Unit) {
-    item(R.string.settings_keywords) {
-        CountedListItem(
-            title = R.string.settings_keywords,
-            summary = R.string.settings_keywords_summary,
-            count = settings.mentionKeywords.size,
-            countLabel = R.plurals.keywords_count,
-            onClick = { open(SettingsSubPage.MentionKeywords) },
-        )
-    }
-}
-
 @Composable
 internal fun WordLists(settings: Settings, open: (SettingsSubPage) -> Unit) {
     SettingsGroup(R.string.settings_group_words) {
-        highlightedWords(settings, open)
+        item(R.string.settings_keywords) {
+            CountedListItem(
+                title = R.string.settings_keywords,
+                summary = R.string.settings_keywords_summary,
+                count = settings.mentionKeywords.size,
+                countLabel = R.plurals.keywords_count,
+                onClick = { open(SettingsSubPage.MentionKeywords) },
+            )
+        }
         item(R.string.settings_mute_keywords) {
             CountedListItem(
                 title = R.string.settings_mute_keywords,
