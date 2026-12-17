@@ -1543,6 +1543,7 @@
     <string name="whisper_delete_title">Delete the conversation with %1$s?</string>
     <string name="action_whisper">Whisper</string>
     <string name="action_open_on_twitch">Open on Twitch</string>
+    <string name="action_open_channel">Open channel</string>
     <string name="more_options">More options</string>
     <string name="user_avatar">Profile picture of %1$s</string>
     <string name="whisper_error_empty">Nothing to whisper</string>

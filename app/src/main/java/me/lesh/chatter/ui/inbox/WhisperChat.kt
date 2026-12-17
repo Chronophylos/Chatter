@@ -1,6 +1,7 @@
 package me.lesh.chatter.ui.inbox
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -63,7 +65,8 @@ data class WhisperTarget(val login: String, val userId: String?, val displayName
 /**
  * One whisper conversation, laid out like a messaging app: their whispers on the left, the user's
  * on the right, the newest at the bottom beside the [input], which gets the background to sit on.
- * Twitch keeps no whisper history to load, so it holds what Chatter received and sent.
+ * Twitch keeps no whisper history to load, so it holds what Chatter received and sent. Their
+ * picture and name on top open their user card through [onOpenUser].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,6 +82,7 @@ internal fun WhisperChat(
     style: ChatStyle,
     snackbar: SnackbarHostState,
     onBack: () -> Unit,
+    onOpenUser: () -> Unit,
     onDelete: () -> Unit,
     input: @Composable (background: Color) -> Unit,
 ) {
@@ -91,9 +95,20 @@ internal fun WhisperChat(
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background),
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(24.dp))
+                            .clickable(onClickLabel = stringResource(R.string.tap_action_user_card), onClick = onOpenUser)
+                            .padding(4.dp),
+                    ) {
                         PersonAvatar(name, nameColor, pictureUrl, imageLoader, size = 36.dp)
-                        Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp))
+                        Text(
+                            name,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 12.dp, end = 8.dp),
+                        )
                     }
                 },
                 navigationIcon = {

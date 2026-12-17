@@ -107,6 +107,9 @@ import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.SavedMessages
 import me.lesh.chatter.chat.Segment
+import me.lesh.chatter.ui.chat.NicknameSheet
+import me.lesh.chatter.ui.chat.NoteSheet
+import me.lesh.chatter.ui.chat.PersonCardSheet
 import me.lesh.chatter.ui.chat.rememberChatStyle
 import android.content.ClipData
 import androidx.compose.ui.platform.LocalClipboard
@@ -123,6 +126,8 @@ fun InboxScreen(
     onOpenMention: (InboxMention) -> Unit,
     /** Gets the channel and id of a saved message, to open its chat there. */
     onOpenSaved: (channel: String, id: String) -> Unit,
+    /** Gets the login of someone whispered with, to open their chat. */
+    onOpenChannel: (login: String) -> Unit,
     onBack: () -> Unit,
 ) {
     val mentions by vm.inboxMentions.collectAsStateWithLifecycle()
@@ -139,6 +144,8 @@ fun InboxScreen(
     val channels by vm.channels.collectAsStateWithLifecycle()
     val hiddenEmotes by vm.hiddenEmotes.collectAsStateWithLifecycle()
     val emoteVersion by vm.emoteVersion.collectAsStateWithLifecycle()
+    val blockedLogins by vm.blockedLogins.collectAsStateWithLifecycle()
+    val notes by vm.notes.collectAsStateWithLifecycle()
     val powerSave by vm.powerSaveMode.collectAsStateWithLifecycle()
     val saveData by vm.saveData.collectAsStateWithLifecycle()
     // As in the chat: the setting, battery saver and data saving all still the emotes.
@@ -255,7 +262,11 @@ fun InboxScreen(
                 // Again once emotes arrive, as on the Saved tab.
                 var drawn by remember { mutableStateOf(emptyMap<String, List<Segment>>()) }
                 LaunchedEffect(whispers, emoteVersion) { drawn = vm.drawWhispers(whispers) }
-                val name = nameOf(login, conversation?.displayName ?: with.displayName)
+                val displayName = conversation?.displayName ?: with.displayName
+                val name = nameOf(login, displayName)
+                var cardOpen by rememberSaveable(login) { mutableStateOf(false) }
+                var nicknaming by rememberSaveable(login) { mutableStateOf(false) }
+                var noting by rememberSaveable(login) { mutableStateOf(false) }
                 WhisperChat(
                     name = name,
                     nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
@@ -266,6 +277,7 @@ fun InboxScreen(
                     style = style,
                     snackbar = snackbar,
                     onBack = vm::closeWhisper,
+                    onOpenUser = { cardOpen = true },
                     onDelete = {
                         conversation?.let(vm::clearConversation)
                         vm.closeWhisper()
@@ -273,6 +285,42 @@ fun InboxScreen(
                 ) { background ->
                     WhisperInput(
                         vm, login, conversation?.userId ?: with.userId, name, whispers, savedLoader, background, snackbar,
+                    )
+                }
+                if (cardOpen) {
+                    PersonCardSheet(
+                        login = login,
+                        displayName = displayName,
+                        color = conversation?.color,
+                        style = style,
+                        imageLoader = savedLoader,
+                        profile = { vm.profileOf(login) },
+                        blocked = login in blockedLogins,
+                        note = notes[login].orEmpty(),
+                        lastWhisper = whispers.firstOrNull { !it.outgoing }?.text.orEmpty(),
+                        onBlock = vm::setBlocked,
+                        onBlockLogin = vm::blockByLogin,
+                        onNickname = { nicknaming = true },
+                        onNote = { noting = true },
+                        onOpenChannel = { onOpenChannel(login) },
+                        onDismiss = { cardOpen = false },
+                    )
+                }
+                if (nicknaming) {
+                    NicknameSheet(
+                        login = login,
+                        currentNickname = nicknames[login].orEmpty(),
+                        twitchName = displayName,
+                        onSave = { vm.setNickname(login, it) },
+                        onDismiss = { nicknaming = false },
+                    )
+                }
+                if (noting) {
+                    NoteSheet(
+                        login = login,
+                        currentNote = notes[login].orEmpty(),
+                        onSave = { vm.setNote(login, it) },
+                        onDismiss = { noting = false },
                     )
                 }
             }

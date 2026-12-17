@@ -873,10 +873,11 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     }
 
     /** The Twitch profile of [item]'s author; null if Twitch is unreachable. */
-    suspend fun profileOf(item: ChatItem): HelixUser? {
-        val login = item.login ?: return null
-        return runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }.getOrNull()
-    }
+    suspend fun profileOf(item: ChatItem): HelixUser? = item.login?.let { profileOf(it) }
+
+    /** The Twitch profile of [login]; null if Twitch is unreachable. */
+    suspend fun profileOf(login: String): HelixUser? =
+        runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }.getOrNull()
 
     /** Twitch badge image for the user's role in a channel (moderator sword etc.). */
     fun roleBadge(channel: String, role: ChatRole): Badge? =

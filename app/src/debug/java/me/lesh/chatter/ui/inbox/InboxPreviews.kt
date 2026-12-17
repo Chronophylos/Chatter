@@ -136,6 +136,7 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
             style = rememberChatStyle(Settings(), emptyMap()),
             snackbar = remember { SnackbarHostState() },
             onBack = {},
+            onOpenUser = {},
             onDelete = {},
         ) { background ->
             InputBar(

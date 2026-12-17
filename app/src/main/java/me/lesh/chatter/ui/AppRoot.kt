@@ -229,6 +229,10 @@ fun AppRoot(vm: MainViewModel) {
                             vm.openMessage(channel, id)
                             showInbox = false
                         },
+                        onOpenChannel = { login ->
+                            vm.addChannel(login)
+                            showInbox = false
+                        },
                         onBack = toChat,
                     )
                     Screen.ModActivity -> ModActivityScreen(vm, shownModActivityChannel, onBack = toChat)

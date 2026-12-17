@@ -145,7 +145,7 @@ private val AVATAR_OVERLAP = 20.dp
 private val MIN_TAB_PAGE_HEIGHT = 240.dp
 
 /** How long the card waits for the profile before opening without it. */
-private const val PROFILE_WAIT_MS = 800L
+internal const val PROFILE_WAIT_MS = 800L
 
 /** Younger accounts get their age marked, since spam and ban evasion mostly come from them. */
 private val NEW_ACCOUNT = Duration.ofDays(7)
@@ -335,17 +335,12 @@ fun UserCardSheet(
                     ButtonAction(R.string.action_report, reportIcon, danger = true) { reporting = true },
                 ),
             ).filter { it.isNotEmpty() }
-            Header(item, user, style, imageLoader, menu, onAvatar = { avatarOpen = true }, onBadgeHidden = onBadgeHidden)
-            user?.description?.takeIf { it.isNotBlank() }?.let { bio ->
-                Text(
-                    text = bio,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
-                )
-            }
+            Header(
+                item.login, item.displayName, item.color, item.badges, user, style, imageLoader, menu,
+                onAvatar = { avatarOpen = true },
+                onBadgeHidden = onBadgeHidden,
+            )
+            user?.description?.let { Bio(it) }
             if (canModerateAuthor && suspicion != null) SuspicionRow(suspicion)
             if (!item.isOwn) NoteRow(note, onNote)
 
@@ -425,19 +420,8 @@ fun UserCardSheet(
         }
     }
 
-    if (avatarOpen) user?.profileImageUrl?.takeIf { it.isNotEmpty() }?.let { url ->
-        // Twitch avatars are 300 px; larger would only blur.
-        Dialog(onDismissRequest = { avatarOpen = false }) {
-            AsyncImage(
-                model = url,
-                contentDescription = stringResource(R.string.user_avatar, item.displayName ?: item.login.orEmpty()),
-                imageLoader = imageLoader,
-                modifier = Modifier
-                    .size(300.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable { avatarOpen = false },
-            )
-        }
+    if (avatarOpen) {
+        AvatarDialog(user, item.displayName ?: item.login.orEmpty(), imageLoader, onDismiss = { avatarOpen = false })
     }
 
     if (askingTimeout) {
@@ -679,6 +663,38 @@ private enum class CardTab(val label: Int, val icon: Int) {
     Moderate(R.string.user_card_tab_moderate, R.drawable.ic_shield),
 }
 
+/** The profile's bio below the header, in two lines at most; nothing where it is blank. */
+@Composable
+internal fun Bio(text: String) {
+    if (text.isBlank()) return
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+    )
+}
+
+/** The profile picture large, over everything; nothing while [user] has none. */
+@Composable
+internal fun AvatarDialog(user: HelixUser?, name: String, imageLoader: ImageLoader, onDismiss: () -> Unit) {
+    val url = user?.profileImageUrl?.takeIf { it.isNotEmpty() } ?: return
+    // Twitch avatars are 300 px; larger would only blur.
+    Dialog(onDismissRequest = onDismiss) {
+        AsyncImage(
+            model = url,
+            contentDescription = stringResource(R.string.user_avatar, name),
+            imageLoader = imageLoader,
+            modifier = Modifier
+                .size(300.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .clickable(onClick = onDismiss),
+        )
+    }
+}
+
 @Composable
 private fun SheetHandle(color: Color, modifier: Modifier = Modifier) {
     Box(
@@ -690,12 +706,16 @@ private fun SheetHandle(color: Color, modifier: Modifier = Modifier) {
 }
 
 /**
- * The banner with the ⋮ menu on it, and the profile picture reaching into it with name, login,
- * account age and partner status beside it.
+ * The banner with the ⋮ menu on it, and the profile picture reaching into it with name, badges,
+ * login, account age and partner status beside it.
  */
 @Composable
-private fun Header(
-    item: ChatItem,
+internal fun Header(
+    login: String?,
+    displayName: String?,
+    /** ARGB, or null where they never picked one. */
+    color: Int?,
+    badges: List<Badge>,
     user: HelixUser?,
     style: ChatStyle,
     imageLoader: ImageLoader,
@@ -703,7 +723,7 @@ private fun Header(
     onAvatar: () -> Unit,
     onBadgeHidden: (Badge, Boolean) -> Unit,
 ) {
-    val nameColor = readableNameColor(item.color, item.login, style.dark, style.nameColors)
+    val nameColor = readableNameColor(color, login, style.dark, style.nameColors)
     Box(Modifier.fillMaxWidth()) {
         Banner(user?.profileImageUrl, nameColor, imageLoader)
         SheetHandle(Color.White, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
@@ -730,7 +750,7 @@ private fun Header(
             Column(Modifier.weight(1f).padding(top = AVATAR_OVERLAP)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = style.nameOf(item.login, item.displayName ?: item.login.orEmpty()),
+                        text = style.nameOf(login, displayName ?: login.orEmpty()),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = nameColor,
@@ -738,9 +758,9 @@ private fun Header(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    item.badges.forEach { badge -> BadgeIcon(badge, badge.kind in style.hiddenBadges, imageLoader, onBadgeHidden) }
+                    badges.forEach { badge -> BadgeIcon(badge, badge.kind in style.hiddenBadges, imageLoader, onBadgeHidden) }
                 }
-                LoginAndAge(item.login, user, style.dark)
+                LoginAndAge(login, user, style.dark)
                 when (user?.broadcasterType) {
                     "partner" -> R.string.user_partner
                     "affiliate" -> R.string.user_affiliate
@@ -844,7 +864,7 @@ private fun BadgeIcon(badge: Badge, hidden: Boolean, imageLoader: ImageLoader, o
 
 /** The private note below the name, or a quiet way to add one. Tapping either opens the editor. */
 @Composable
-private fun NoteRow(note: String, onClick: () -> Unit) {
+internal fun NoteRow(note: String, onClick: () -> Unit) {
     val icon = ImageVector.vectorResource(R.drawable.ic_edit_note)
     if (note.isEmpty()) {
         TextButton(onClick = onClick, modifier = Modifier.padding(horizontal = 8.dp)) {
