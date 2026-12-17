@@ -16,12 +16,9 @@ import java.time.Instant
 
 /** Something EventSub reported, as the chat uses it. */
 sealed interface EventSubEvent {
-    /** The Twitch id of the channel it happened in. */
-    val channelId: String
-
     /** AutoMod held a message back until a mod allows or denies it. */
     data class AutoModHeld(
-        override val channelId: String,
+        val channelId: String,
         val messageId: String,
         val userId: String,
         val login: String,
@@ -35,24 +32,24 @@ sealed interface EventSubEvent {
 
     /** A held message was allowed, denied or left to expire; [moderator] is who decided. */
     data class AutoModResolved(
-        override val channelId: String,
+        val channelId: String,
         val messageId: String,
         val status: HoldStatus,
         val moderator: String?,
     ) : EventSubEvent
 
     /** AutoMod held a message the user wrote; a mod decides on it. */
-    data class OwnMessageHeld(override val channelId: String, val messageId: String, val text: String) : EventSubEvent
+    data class OwnMessageHeld(val channelId: String, val messageId: String, val text: String) : EventSubEvent
 
     /** A mod decided on the user's held message, or it expired. */
-    data class OwnMessageResolved(override val channelId: String, val messageId: String, val status: HoldStatus) : EventSubEvent
+    data class OwnMessageResolved(val channelId: String, val messageId: String, val status: HoldStatus) : EventSubEvent
 
     /** The channel's title or category changed, or something else about the stream. */
-    data class ChannelUpdated(override val channelId: String, val title: String, val category: String) : EventSubEvent
+    data class ChannelUpdated(val channelId: String, val title: String, val category: String) : EventSubEvent
 
     /** A mod did [action]; [moderator] is their display name. */
     data class Moderation(
-        override val channelId: String,
+        val channelId: String,
         val moderator: String,
         val action: ModAction,
     ) : EventSubEvent
@@ -62,7 +59,7 @@ sealed interface EventSubEvent {
      * chatter's messages reach the mods this way only; IRC never carries them.
      */
     data class SuspiciousMessage(
-        override val channelId: String,
+        val channelId: String,
         val messageId: String,
         val userId: String,
         val login: String,
@@ -73,11 +70,11 @@ sealed interface EventSubEvent {
     ) : EventSubEvent
 
     /** A mod set a chatter to monitored or restricted, or back. Twitch's own flags do not come this way. */
-    data class LowTrustChanged(override val channelId: String, val login: String, val status: LowTrust) : EventSubEvent
+    data class LowTrustChanged(val channelId: String, val login: String, val status: LowTrust) : EventSubEvent
 
     /** A banned chatter asked to be unbanned. [createdAt] is epoch millis. */
     data class UnbanRequested(
-        override val channelId: String,
+        val channelId: String,
         val requestId: String,
         val userId: String,
         val login: String,
@@ -87,7 +84,17 @@ sealed interface EventSubEvent {
     ) : EventSubEvent
 
     /** An unban request was approved, denied, or taken back by the chatter. */
-    data class UnbanRequestResolved(override val channelId: String, val requestId: String) : EventSubEvent
+    data class UnbanRequestResolved(val channelId: String, val requestId: String) : EventSubEvent
+
+    /** Someone whispered [toUserId]. Whispers belong to no channel. */
+    data class Whispered(
+        val whisperId: String,
+        val fromUserId: String,
+        val fromLogin: String,
+        val fromDisplayName: String,
+        val toUserId: String,
+        val text: String,
+    ) : EventSubEvent
 }
 
 /** Why AutoMod held a message. */
@@ -141,6 +148,7 @@ internal sealed interface EventSubFrame {
 
         /** The event of a notification of [type], sent at [sentAt]; internal for tests. */
         internal fun parseEvent(type: String?, e: JsonObject, sentAt: Long? = null): EventSubEvent? {
+            if (type == "user.whisper.message") return whispered(e)
             val channelId = e.str("broadcaster_user_id") ?: return null
             return when (type) {
                 "automod.message.hold" -> autoModHeld(channelId, e)
@@ -205,6 +213,18 @@ internal sealed interface EventSubFrame {
                 fragments = fragments(message),
                 reason = reason,
                 heldAt = time(e.str("held_at")) ?: System.currentTimeMillis(),
+            )
+        }
+
+        private fun whispered(e: JsonObject): EventSubEvent.Whispered? {
+            val login = e.str("from_user_login") ?: return null
+            return EventSubEvent.Whispered(
+                whisperId = e.str("whisper_id") ?: return null,
+                fromUserId = e.str("from_user_id") ?: return null,
+                fromLogin = login,
+                fromDisplayName = e.str("from_user_name")?.ifEmpty { null } ?: login,
+                toUserId = e.str("to_user_id") ?: return null,
+                text = e.obj("whisper")?.str("text") ?: return null,
             )
         }
 

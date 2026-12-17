@@ -1,5 +1,6 @@
 package me.lesh.chatter.chat
 
+import me.lesh.chatter.eventsub.EventSubEvent
 import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.stats.TalkedTo
 import java.util.UUID
@@ -69,6 +70,8 @@ class IncomingMessages(
     private val moderates: (channel: String) -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val whisperCopies = WhisperCopies(now)
+
     /**
      * Shared ids of recently reported mentions. A Shared Chat message arrives in every channel of
      * the session and would otherwise notify once per open channel.
@@ -178,7 +181,7 @@ class IncomingMessages(
         val channel = msg.channel
         when (msg.command) {
             "PRIVMSG", "USERNOTICE" -> if (channel != null) onChatMessage(channel, msg)
-            "WHISPER" -> InboxWhisper.from(msg)?.let { onWhisper(it, recipient = msg.params.firstOrNull()) }
+            "WHISPER" -> InboxWhisper.from(msg)?.let { whisperFromIrc(it, recipient = msg.params.firstOrNull()) }
             "NOTICE" -> if (channel != null) {
                 // Every refusal of a sent message has a msg-id of this form. The message was never
                 // delivered, so it is struck out and the notice says why.
@@ -291,12 +294,24 @@ class IncomingMessages(
      * Binds the whisper to the account Twitch addressed it to. Fixed here, because by the time it is
      * stored or notified another account may be active; one for an account that is gone is dropped.
      */
-    private fun onWhisper(whisper: InboxWhisper, recipient: String?) {
+    private fun whisperFromIrc(whisper: InboxWhisper, recipient: String?) {
         val owner = recipient?.let(accountOf) ?: return
-        val muted = filters().muted
-        if (muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
         val self = selfLogin()
-        if (recipient.equals(self, ignoreCase = true)) showInChats(whisper, self)
+        receiveWhisper(WhisperCopies.Route.Irc, whisper, owner, self, toActiveAccount = recipient.equals(self, ignoreCase = true))
+    }
+
+    /** A whisper EventSub delivered to [owner]'s session. One the user sent is recorded when sending. */
+    fun whisperFromEventSub(owner: String, event: EventSubEvent.Whispered) {
+        if (event.toUserId != owner) return
+        val whisper = InboxWhisper.from(event, color = chatters.colorOf(event.fromLogin))
+        val self = selfLogin()
+        receiveWhisper(WhisperCopies.Route.EventSub, whisper, owner, self, toActiveAccount = self.isNotEmpty() && accountOf(self) == owner)
+    }
+
+    private fun receiveWhisper(route: WhisperCopies.Route, whisper: InboxWhisper, owner: String, self: String, toActiveAccount: Boolean) {
+        if (!whisperCopies.isFirst(route, owner, whisper.login, whisper.text)) return
+        if (filters().muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
+        if (toActiveAccount) showInChats(whisper, self)
         onWhisper(whisper.copy(owner = owner), windows.isWatchingWhispers())
     }
 

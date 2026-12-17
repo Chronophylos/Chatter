@@ -13,9 +13,9 @@ object TwitchScopes {
         "user:read:emotes", "user:read:follows",
         // /color.
         "user:manage:chat_color",
-        // Whispers arrive over IRC only for tokens with whispers:read. Sending goes through Helix,
-        // which wants user:manage:whispers.
-        "whispers:read", "user:manage:whispers",
+        // Whispers arrive over EventSub with user:read:whispers and over IRC with whispers:read,
+        // so either way can fail. Sending goes through Helix, which wants user:manage:whispers.
+        "user:read:whispers", "whispers:read", "user:manage:whispers",
         // The block list, blocking from the user card, and /block.
         "user:read:blocked_users", "user:manage:blocked_users",
         // The chatter list for name suggestions; Twitch only answers where the user moderates.
@@ -50,8 +50,8 @@ object TwitchScopes {
         // The channels the user moderates, suggested first when adding a channel.
         "user:read:moderated_channels",
 
-        // Not used yet. Sending chat and whispers over EventSub, and the user's subs.
-        "user:write:chat", "user:read:whispers", "user:read:subscriptions",
+        // Not used yet. Sending chat over Helix, and the user's subs.
+        "user:write:chat", "user:read:subscriptions",
         // Not used yet. More moderation: AutoMod settings and how long someone follows.
         "moderator:manage:automod_settings", "moderator:read:followers",
         // Not used yet. The user's own channel: snoozing ads, polls, predictions, rewards, subs,

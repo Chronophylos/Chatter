@@ -273,4 +273,36 @@ class EventSubFrameTest {
         ).event
         assertEquals(EventSubEvent.UnbanRequestResolved("1337", "r1"), resolved)
     }
+
+    @Test
+    fun aWhisperNamesBothSidesAndHasNoChannel() {
+        val whisper = notification(
+            "user.whisper.message",
+            """
+            {"from_user_id":"423374343","from_user_login":"glowingwhisper","from_user_name":"GlowingWhisper",
+             "to_user_id":"424596340","to_user_login":"quotrok","to_user_name":"quotrok",
+             "whisper_id":"wh-1","whisper":{"text":"a secret"}}
+            """,
+        ).event
+        assertEquals(
+            EventSubEvent.Whispered("wh-1", "423374343", "glowingwhisper", "GlowingWhisper", "424596340", "a secret"),
+            whisper,
+        )
+    }
+
+    @Test
+    fun aWhisperWithoutItsIdOrTextIsLeftOut() {
+        assertNull(
+            notification(
+                "user.whisper.message",
+                """{"from_user_id":"1","from_user_login":"a","from_user_name":"A","to_user_id":"2","whisper":{"text":"hi"}}""",
+            ).event,
+        )
+        assertNull(
+            notification(
+                "user.whisper.message",
+                """{"from_user_id":"1","from_user_login":"a","from_user_name":"A","to_user_id":"2","whisper_id":"w"}""",
+            ).event,
+        )
+    }
 }

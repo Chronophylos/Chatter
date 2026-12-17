@@ -6,8 +6,18 @@ import org.junit.Test
 
 class EventSubPlanTest {
     @Test
-    fun aViewerWhoModeratesNothingNeedsNoSocket() {
-        assertTrue(EventSubPlan.subscriptions("me", scopes = null, moderated = emptyList()).isEmpty())
+    fun aViewerWithoutWhispersWhoModeratesNothingNeedsNoSocket() {
+        assertTrue(EventSubPlan.subscriptions("me", scopes = setOf("chat:read"), moderated = emptyList()).isEmpty())
+    }
+
+    @Test
+    fun whispersAreHeardFirstWithEitherScope() {
+        for (scope in listOf("user:read:whispers", "user:manage:whispers")) {
+            val subs = EventSubPlan.subscriptions("me", scopes = setOf(scope, "moderator:manage:automod"), moderated = listOf("10"))
+            assertEquals(EventSubSubscription(EventSubPlan.WHISPER_TYPE, "1", mapOf("user_id" to "me")), subs.first())
+        }
+        val without = EventSubPlan.subscriptions("me", scopes = setOf("whispers:read"), moderated = emptyList())
+        assertTrue(without.isEmpty())
     }
 
     @Test
@@ -17,7 +27,7 @@ class EventSubPlanTest {
             listOf("10", "10", "20", "20"),
             subs.filter { it.type.startsWith("automod.") }.map { it.condition["broadcaster_user_id"] },
         )
-        assertTrue(subs.all { it.condition["moderator_user_id"] == "me" })
+        assertTrue(subs.filter { "broadcaster_user_id" in it.condition }.all { it.condition["moderator_user_id"] == "me" })
     }
 
     @Test

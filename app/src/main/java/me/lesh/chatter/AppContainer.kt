@@ -340,7 +340,12 @@ class AppContainer(
         onWrote = sevenTvPresence::wrote,
         storedWhispers = { whisperInbox.whispers.value },
     )
-    private val eventSubFeeds = EventSubFeeds(eventSub, auth, chat.rooms, chat.windows, chat::priority, scope)
+    private val eventSubFeeds = EventSubFeeds(
+        eventSub, auth, chat.rooms, chat.windows, chat::priority,
+        // Only a disconnect sets it: a lost connection that is being retried still counts as open.
+        chatOpen = irc.state.map { it != ConnectionState.Disconnected }.distinctUntilChanged(),
+        scope,
+    )
 
     /** Messages the user planned to send later. */
     val scheduled = ScheduledMessages(

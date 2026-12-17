@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import me.lesh.chatter.eventsub.EventSubEvent
 import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.decodeStored
@@ -39,7 +40,7 @@ data class InboxWhisper(
 ) {
     companion object {
         /**
-         * Reads a `WHISPER` line. Whispers belong to no channel and only go into the inbox. Twitch
+         * Reads a `WHISPER` line; EventSub sends the same whisper again, see [WhisperCopies]. Twitch
          * numbers whispers per thread, so thread and number together identify one.
          */
         fun from(msg: IrcMessage): InboxWhisper? {
@@ -58,6 +59,18 @@ data class InboxWhisper(
                 color = MessageBuilder.parseColor(msg.tag("color")),
             )
         }
+
+        /** EventSub sends no color; [color] is the one the sender has in the chat, if known. */
+        fun from(event: EventSubEvent.Whispered, color: Int?) = InboxWhisper(
+            id = event.whisperId,
+            login = event.fromLogin,
+            userId = event.fromUserId,
+            displayName = event.fromDisplayName,
+            text = event.text,
+            // Arrival time on the phone, like a sent one, so the order holds with a clock that is off.
+            timestamp = System.currentTimeMillis(),
+            color = color,
+        )
     }
 }
 

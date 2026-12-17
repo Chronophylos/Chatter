@@ -3,8 +3,8 @@ package me.lesh.chatter.eventsub
 import me.lesh.chatter.auth.TwitchScopes
 
 /**
- * Which subscriptions an account needs, from what it may see. Only what IRC does not carry is
- * subscribed, so a guest or a viewer in a quiet channel opens no socket at all.
+ * Which subscriptions an account needs, from what it may see: its whispers, and what IRC does not
+ * carry. A guest opens no socket at all.
  */
 object EventSubPlan {
     /**
@@ -24,6 +24,10 @@ object EventSubPlan {
         val suspicious = allows(SUSPICIOUS_SCOPE)
         val unbanRequests = allows(UNBAN_REQUESTS_SCOPE)
         return buildList {
+            // First, so the limit per socket never leaves them out.
+            if (allows(WHISPERS_SCOPE) || allows(WHISPERS_MANAGE_SCOPE)) {
+                add(EventSubSubscription(WHISPER_TYPE, "1", mapOf("user_id" to userId)))
+            }
             for (channelId in moderated) {
                 val asMod = mapOf("broadcaster_user_id" to channelId, "moderator_user_id" to userId)
                 if (autoMod) {
@@ -58,6 +62,9 @@ object EventSubPlan {
         }
     }
 
+    /** Whispers the user receives; IRC carries them too, see [me.lesh.chatter.chat.WhisperCopies]. */
+    const val WHISPER_TYPE = "user.whisper.message"
+
     const val AUTOMOD_SCOPE = "moderator:manage:automod"
 
     /** Covers reading them too. */
@@ -66,6 +73,9 @@ object EventSubPlan {
     /** Twitch refuses the manage scope here, though it covers reading elsewhere. */
     private const val SUSPICIOUS_SCOPE = "moderator:read:suspicious_users"
     private const val CHAT_SCOPE = "user:read:chat"
+    private const val WHISPERS_SCOPE = "user:read:whispers"
+    /** Twitch takes it for receiving too. */
+    private const val WHISPERS_MANAGE_SCOPE = "user:manage:whispers"
 
     /** How many of the channels looked at hear of the user's held messages. */
     const val MAX_VISITED = 20

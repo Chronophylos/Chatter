@@ -44,6 +44,12 @@ class ChatterRegistry {
             ?: present[channel]?.get(key)?.let { Chatter(it, null) }
     }
 
+    /** [login]'s chat color, from any open channel they wrote in. */
+    fun colorOf(login: String): Int? {
+        val key = login.lowercase()
+        return perChannel.values.firstNotNullOfOrNull { it[key]?.color }
+    }
+
     /** Names for autocomplete: recent chatters first, then everyone else Twitch lists. */
     fun names(channel: String): List<String> {
         val recent = perChannel[channel]?.values?.map { it.displayName }?.reversed().orEmpty()

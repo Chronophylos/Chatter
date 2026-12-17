@@ -260,8 +260,8 @@ class ChatRepository(
     private val _whispers = Channel<InboxWhisper>(Channel.UNLIMITED)
     /**
      * Whispers, each with the account it was sent to as [InboxWhisper.owner], for the inbox, which
-     * is their one collector. Twitch only delivers them to tokens with `whispers:read`, which older
-     * logins lack.
+     * is their one collector. They come over EventSub with `user:read:whispers` and over IRC with
+     * `whispers:read`; older logins lack the first.
      */
     val whispers: Flow<InboxWhisper> = _whispers.receiveAsFlow()
 
@@ -958,9 +958,12 @@ class ChatRepository(
     }
 
     private fun onEvent(delivery: EventSubDelivery) {
+        val event = delivery.event
+        // Like one over IRC, a whisper that arrives just before an account switch still goes to its inbox.
+        if (event is EventSubEvent.Whispered) return incoming.whisperFromEventSub(delivery.owner, event)
         // Delivered just before an account switch.
         if (delivery.owner != auth.account?.userId) return
-        when (val event = delivery.event) {
+        when (event) {
             is EventSubEvent.AutoModHeld -> {
                 autoMod.onHeld(event, delivery.owner)
                 scope.launch(worker) {
@@ -991,6 +994,7 @@ class ChatRepository(
                 change.title?.let { system(channel, context.getString(R.string.channel_new_title, it)) }
                 change.category?.let { system(channel, context.getString(R.string.channel_new_category, it)) }
             }
+            is EventSubEvent.Whispered -> Unit
         }
     }
 
