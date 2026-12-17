@@ -83,6 +83,13 @@ data class ChatStyle(
     val specialMessages: Set<SpecialMessage> = emptySet(),
     /** Background of a message highlighted with channel points. */
     val highlightedBackground: Color = Color.Transparent,
+    /** Background of a whisper shown in the chat. */
+    val whisperBackground: Color = Color.Transparent,
+    /** What TalkBack says for the mark of a whisper received or sent. */
+    val whisperReceivedText: String = "",
+    val whisperSentText: String = "",
+    /** What TalkBack says for the arrow between the two names of a whisper. */
+    val whisperToText: String = "",
     /** Channel point reward titles by reward id; only the user's own channel's are known. */
     val rewardNames: Map<String, String> = emptyMap(),
     /** Line height as a multiple of [fontSize]; see [LineSpacing]. */
@@ -180,6 +187,9 @@ fun rememberChatStyle(
     val deletedText = stringResource(R.string.message_deleted)
     val deletedByText = stringResource(R.string.message_deleted_by)
     val deletedByNote = stringResource(R.string.message_deleted_by_note)
+    val whisperReceivedText = stringResource(R.string.whisper_line_received)
+    val whisperSentText = stringResource(R.string.whisper_line_sent)
+    val whisperToText = stringResource(R.string.whisper_line_to)
     return remember(
         settings.fontSize, settings.lineSpacing, settings.emoteSize, settings.timestamps, settings.nameStyle, settings.highlightColor,
         settings.alternateBackground, settings.messageDividers,
@@ -224,6 +234,10 @@ fun rememberChatStyle(
             specialMessages = settings.specialMessages,
             // A near-white accent at the usual strength would wash out the timestamps on these rows.
             highlightedBackground = colors.primary.copy(alpha = if (colors.primary.luminance() > 0.8f) 0.14f else 0.28f),
+            whisperBackground = if (dark) colors.secondaryContainer.copy(alpha = 0.45f) else colors.secondary.copy(alpha = 0.14f),
+            whisperReceivedText = whisperReceivedText,
+            whisperSentText = whisperSentText,
+            whisperToText = whisperToText,
             rewardNames = rewardNames,
             lineSpacing = settings.lineSpacing.factor,
             dividerColor = if (settings.messageDividers) colors.outlineVariant else null,
@@ -248,6 +262,12 @@ fun ChatStyle.over(surface: Color): ChatStyle = if (surface == background) this 
  * grey surface gets names, cheers, links and labels dark enough to keep their contrast there too.
  */
 fun ChatStyle.forRow(item: ChatItem): ChatStyle {
+    // A whisper is private: its links stay links, and no other site learns of them.
+    val base = if (item.whisper != null) withoutAttachments().copy(siteIcons = false) else this
+    return base.tintedFor(item)
+}
+
+private fun ChatStyle.tintedFor(item: ChatItem): ChatStyle {
     if (dark || background.isUnspecified) return this
     val tint = rowBackground(item)
     if (tint.alpha == 0f && maxLumaOnLight(background) >= MAX_LUMA_ON_LIGHT) return this

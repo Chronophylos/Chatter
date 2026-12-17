@@ -467,6 +467,16 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                                             return@ChatList
                                         }
                                     }
+                                    // A whisper has no user card or reply of its own: it opens its
+                                    // conversation, where it can be answered. Its names are part of
+                                    // the line, so a tap on one counts as a tap on the line.
+                                    val whisper = item.whisper
+                                    if (whisper != null) {
+                                        if (gesture != MessageGesture.Hold && settings.messageTap == TapAction.Nothing) return@ChatList
+                                        val (login, name) = if (whisper.outgoing) whisper.toLogin to whisper.toDisplayName else item.login.orEmpty() to item.displayName
+                                        vm.openWhisper(login, whisper.partnerUserId, name)
+                                        return@ChatList
+                                    }
                                     // Messages that cannot be answered or mentioned (a notice, an
                                     // unconfirmed message, any while the user only reads) open the card.
                                     when (action) {

@@ -162,6 +162,41 @@ class MessageBuilder(
     )
 
     /**
+     * A whisper shown in [channel]'s chat, drawn with that channel's emotes. The whisper's own
+     * emote positions are not kept, so a Twitch emote only shows when the user has it too.
+     * [id] is also the shared id: every open channel gets a copy, and a combined chat shows one.
+     */
+    fun buildWhisper(
+        channel: String,
+        channelId: String?,
+        id: String,
+        login: String,
+        displayName: String,
+        userId: String?,
+        color: Int?,
+        text: String,
+        timestamp: Long,
+        whisper: WhisperLine,
+        historical: Boolean = false,
+    ): ChatItem = ChatItem(
+        id = id,
+        channel = channel,
+        kind = MessageKind.Chat,
+        timestamp = timestamp,
+        login = login,
+        displayName = displayName,
+        color = color,
+        body = MessageBody.from(
+            DeferredBody(channel, text, emotesTag = null, badgesTag = null, userId = userId, channelId = channelId, ownMessage = true),
+        ),
+        text = text,
+        isOwn = whisper.outgoing,
+        historical = historical,
+        sharedId = id,
+        whisper = whisper,
+    )
+
+    /**
      * The drawing part of a message, built on first use. Keeps only the tag values it needs instead
      * of the whole [IrcMessage].
      *

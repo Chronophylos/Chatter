@@ -33,6 +33,19 @@ sealed interface Segment {
 
 enum class MessageKind { Chat, Action, UserNotice, Notice }
 
+/**
+ * What makes a chat line a whisper. The sender is the line's own name; [toLogin] is who it went to,
+ * the user for one received. [partnerUserId] is the other person's Twitch id, to answer them.
+ */
+data class WhisperLine(
+    val toLogin: String,
+    val toDisplayName: String,
+    /** ARGB color, or null if unknown. */
+    val toColor: Int?,
+    val outgoing: Boolean,
+    val partnerUserId: String?,
+)
+
 /** What a chatter paid channel points or bits for, from the message's `msg-id`. */
 enum class PowerUp {
     /** `gigantified-emote-message`: the message's last emote, drawn large. */
@@ -217,8 +230,10 @@ data class ChatItem(
     val autoMod: AutoModHold? = null,
     /** The temporary id the user's own message was shown under until Twitch confirmed it. */
     val sentAs: String? = null,
+    /** Set on a whisper shown in the chat; it belongs to no channel. See [WhisperLine]. */
+    val whisper: WhisperLine? = null,
 ) {
-    val canReply: Boolean get() = (kind == MessageKind.Chat || kind == MessageKind.Action) && autoMod == null
+    val canReply: Boolean get() = (kind == MessageKind.Chat || kind == MessageKind.Action) && autoMod == null && whisper == null
 
     /**
      * The row's key in the chat. A sent message keeps its first key when Twitch's id replaces the

@@ -319,7 +319,9 @@ class AppContainer(
     // Only called once connected, when [chat] exists.
     val irc: IrcConnection = IrcConnection(socketHttp, scope, situation = ::situation) { chat.priority(it) }
     private val connector = ChatConnector(irc, auth.state)
+    // Nothing sends before the container is built, so [chat] exists by then.
     val whisperSender = WhisperSender(context, helix, auth) { owner, login, userId, name, text ->
+        chat.showSentWhisper(owner, login, userId, name, text)
         whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
     }
     private val chatters = ChatterRegistry()
@@ -336,6 +338,7 @@ class AppContainer(
         CommandExecutor(context, helix, auth, whisperSender, blocked), chatNotices, chatNotices, chatNotices, chatters, blocked, stats,
         rules.rules, settings.settings, eventSub.events, scope,
         onWrote = sevenTvPresence::wrote,
+        storedWhispers = { whisperInbox.whispers.value },
     )
     private val eventSubFeeds = EventSubFeeds(eventSub, auth, chat.rooms, chat.windows, chat::priority, scope)
 

@@ -153,8 +153,8 @@ class MessageBuffers(
     }
 
     /**
-     * When the newest message in [channel] was written. Chatter's own lines and the user's messages
-     * Twitch has not confirmed do not count: they also come while the connection is dead.
+     * When the newest message in [channel] was written. Chatter's own lines, whispers and the user's
+     * messages Twitch has not confirmed do not count: they also come while the connection is dead.
      */
     fun newestWritten(channel: String): Long? = buffers[channel]?.lastOrNull(::isFromTwitch)?.timestamp
 
@@ -163,7 +163,14 @@ class MessageBuffers(
         buffers[channel]?.any { it.timestamp <= time && isFromTwitch(it) } == true
 
     private fun isFromTwitch(item: ChatItem) =
-        item.kind != MessageKind.Notice && item.autoMod == null && !item.id.startsWith(MessageBuilder.OWN_ID_PREFIX)
+        item.kind != MessageKind.Notice && item.autoMod == null && item.whisper == null &&
+            !item.id.startsWith(MessageBuilder.OWN_ID_PREFIX)
+
+    /** When the oldest message in [channel] that Twitch sent was written; see [newestWritten]. */
+    fun oldestWritten(channel: String): Long? = buffers[channel]?.firstOrNull(::isFromTwitch)?.timestamp
+
+    /** The whispers shown in [channel]. */
+    fun whispersIn(channel: String): List<ChatItem> = buffers[channel]?.filter { it.whisper != null }.orEmpty()
 
     /** What of [items] never was in [channel]. What is older than all it holds was there and got trimmed. */
     fun neverIn(channel: String, items: List<ChatItem>): List<ChatItem> {
@@ -330,6 +337,15 @@ class MessageBuffers(
         }
     }
 
+    /** Drops every whisper shown in the chats, e.g. when another account becomes active. */
+    fun dropWhispers() {
+        buffers.forEach { (channel, buffer) ->
+            val known = ids[channel]
+            val removed = buffer.removeAll { item -> (item.whisper != null).also { if (it) known?.remove(item.id) } }
+            if (removed) reshape(channel)
+        }
+    }
+
     fun trimAll(limit: Int) {
         buffers.forEach { (channel, buffer) ->
             if (buffer.size > limit) {
@@ -342,9 +358,12 @@ class MessageBuffers(
     /** Republishes every channel, for a change in how messages are drawn. */
     fun republishAll() = buffers.keys.forEach { markDirty(it) }
 
-    /** The latest messages of one user in a channel, oldest first, for the user card. */
+    /**
+     * The latest messages of one user in a channel, oldest first, for the user card. Whispers shown
+     * in the chat were not written there.
+     */
     suspend fun from(channel: String, login: String, limit: Int): List<ChatItem> = withContext(worker) {
-        buffers[channel]?.filter { it.login.equals(login, ignoreCase = true) }?.takeLast(limit).orEmpty()
+        buffers[channel]?.filter { it.whisper == null && it.login.equals(login, ignoreCase = true) }?.takeLast(limit).orEmpty()
             // The card draws these, so they are built here; see [snapshot].
             .onEach { it.body.prepare() }
     }
@@ -358,17 +377,21 @@ class MessageBuffers(
      * The messages of [page] as its chat shows them, oldest first and built for drawing, for the
      * channel page to find links in. A combined chat gives the rows it last showed, so every item
      * found there is one its chat can jump to: trimmed and with each Shared Chat message once.
+     * Whispers are left out; they are not the channel's.
      */
     suspend fun shownIn(page: String): List<ChatItem> = withContext(worker) {
         val shown = groupStates[page]?.published ?: if (page in groups) snapshot(page) else buffers[page]?.toList().orEmpty()
-        shown.onEach { if (!it.deleted) it.body.prepare() }
+        shown.filter { it.whisper == null }.onEach { if (!it.deleted) it.body.prepare() }
     }
 
     suspend fun totalMessages(): Int = withContext(worker) { buffers.values.sumOf { it.size } }
 
-    /** The newest [limit] messages of all channels together, oldest first. Not built for drawing. */
+    /**
+     * The newest [limit] messages of all channels together, oldest first, without whispers, which
+     * every channel holds a copy of. Not built for drawing.
+     */
     suspend fun newest(limit: Int): List<ChatItem> = withContext(worker) {
-        buffers.values.flatMap { it.takeLast(limit) }.sortedBy { it.timestamp }.takeLast(limit)
+        buffers.values.flatMap { buffer -> buffer.filter { it.whisper == null }.takeLast(limit) }.sortedBy { it.timestamp }.takeLast(limit)
     }
 
     fun countUnread(channel: String) {

@@ -235,8 +235,19 @@ class BackupRoundTripTest {
         val full = atItsLimits()
         val old = Phone()
         assertEquals(emptySet<BackupPart>(), old.restore(SettingsBackup.encode(full)))
-        withTimeout(10_000) { old.hiddenBadges.hidden.first { it.size == HiddenBadgeRepository.MAX_HIDDEN } }
-        withTimeout(10_000) { old.channels.pages.first { it.size == ChannelRepository.MAX_PAGES } }
+        // Each repository reads the store on its own, so the export waits until every one has caught up.
+        withTimeout(10_000) {
+            old.settings.settings.first { it == full.settings }
+            old.settings.recentEmotes.first { it == full.recentEmotes }
+            old.rules.rules.first { it == full.rules }
+            old.nicknames.nicknames.first { it == full.nicknames }
+            old.notes.notes.first { it == full.notes }
+            old.saved.messages.first { it == full.savedMessages }
+            old.saved.snippets.first { it == full.snippets }
+            old.hiddenEmotes.hidden.first { it.list == full.hiddenEmotes }
+            old.hiddenBadges.hidden.first { it == full.hiddenBadges }
+            old.channels.pages.first { it == full.channels?.logins }
+        }
 
         val text = old.backups.export()
         val read = BackupCheck.readLimited(text.byteInputStream())

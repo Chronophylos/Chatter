@@ -742,4 +742,129 @@ class IncomingMessagesTest {
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
         assertEquals(emptyList<Pair<InboxWhisper, Boolean>>(), whispered)
     }
+
+    /** Collects [channels] while [body] runs, since nothing is published to an unwatched one. */
+    private fun watching(vararg channels: String, body: suspend kotlinx.coroutines.test.TestScope.() -> Unit) = runTest(dispatcher) {
+        val watchers = channels.map { channel -> launch { buffers.messages(channel).collect {} } }
+        body()
+        advanceUntilIdle()
+        watchers.forEach { it.cancel() }
+    }
+
+    @Test
+    fun aWhisperShowsInEveryOpenChatAsSentToTheUser() = watching("forsen", "xqc") {
+        buffers.open("forsen")
+        buffers.open("xqc")
+        incoming.handle(line("@display-name=Lukas;color=#FF0000 :tmi.twitch.tv USERSTATE #forsen"))
+        incoming.handle(line("@display-name=Someone;user-id=7;color=#00FF00 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
+        advanceUntilIdle()
+
+        val lines = listOf("forsen", "xqc").map { buffers.messages(it).value.single() }
+        assertEquals(listOf("hello", "hello"), lines.map { it.text })
+        assertEquals("one id, so a combined chat shows it once", 1, lines.map { it.sharedId }.distinct().size)
+        val first = lines.first()
+        assertEquals("someone", first.login)
+        assertEquals(WhisperLine("lukas", "Lukas", 0xFFFF0000.toInt(), outgoing = false, partnerUserId = "7"), first.whisper)
+        assertEquals("the name as the channel without a USERSTATE knows it", "lukas", lines.last().whisper?.toDisplayName)
+        assertFalse("a whisper is not answered in the channel", first.canReply)
+        assertEquals("the inbox still gets it", 1, whispered.size)
+        assertEquals("no news of the channel", emptyMap<String, Int>(), buffers.unreadMessages.value)
+    }
+
+    @Test
+    fun aCombinedChatShowsAWhisperOnce() = watching("+both") {
+        buffers.open("forsen")
+        buffers.open("xqc")
+        buffers.setGroups(mapOf("+both" to listOf("forsen", "xqc")))
+        incoming.handle(privmsg("someone", "before"))
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
+        advanceUntilIdle()
+        assertEquals(listOf("before", "hello"), buffers.messages("+both").value.map { it.text })
+    }
+
+    @Test
+    fun aWhisperSentShowsAsFromTheUser() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.handle(privmsg("Someone", "hi"))
+        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", userId = "7", displayName = "someone", text = "hey", timestamp = 0))
+        advanceUntilIdle()
+
+        val sent = buffers.messages("forsen").value.last()
+        assertEquals("lukas", sent.login)
+        assertTrue(sent.isOwn)
+        assertEquals("the name the chat knows, as the recipient's was not looked up",
+            WhisperLine("someone", "Someone", null, outgoing = true, partnerUserId = "7"), sent.whisper)
+    }
+
+    /** Sent just before a switch to another account, which must not appear as its sender. */
+    @Test
+    fun aWhisperSentAsAnAccountNoLongerActiveStaysOutOfTheChat() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.sentWhisper("2", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "hey", timestamp = 0))
+        advanceUntilIdle()
+        assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
+    }
+
+    @Test
+    fun aTimeoutInAChannelLeavesTheWhispersOfThatChatterAlone() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.handle(privmsg("someone", "in the channel"))
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :private"))
+        incoming.handle(line("@ban-duration=600 :tmi.twitch.tv CLEARCHAT #forsen :someone"))
+        advanceUntilIdle()
+        val byText = buffers.messages("forsen").value.associateBy { it.text }
+        assertTrue(byText.getValue("in the channel").deleted)
+        assertFalse(byText.getValue("private").deleted)
+    }
+
+    @Test
+    fun anAccountSwitchTakesTheWhispersOutOfTheChat() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.handle(privmsg("someone", "in the channel"))
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :private"))
+        buffers.dropWhispers()
+        advanceUntilIdle()
+        assertEquals(listOf("in the channel"), buffers.messages("forsen").value.map { it.text })
+    }
+
+    private fun stored(id: String, text: String, at: Long, outgoing: Boolean = false, login: String = "someone") =
+        InboxWhisper(id = id, login = login, userId = "7", displayName = "Someone", text = text, timestamp = at, owner = "1", outgoing = outgoing)
+
+    @Test
+    fun theInboxsWhispersComeBackIntoAReloadedChatAsFarBackAsItsHistory() = watching("forsen") {
+        buffers.open("forsen")
+        buffers.merge("forsen", listOf(privmsg("someone", "first").let { builder.build(it, "lukas", null, MentionMatcher("", emptyList()), historical = true)!!.copy(timestamp = 1_000) }))
+        incoming.handle(line("@user-id=7;thread-id=7_1 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :live"))
+        filters = filters.copy(muted = MuteFilter(blocked = setOf("pest")))
+
+        val live = buffers.whispersIn("forsen").single()
+        incoming.restoreWhispers(
+            "forsen",
+            listOf(
+                stored(live.id.removePrefix("whisper-"), "live", clock),
+                stored("7_1-1", "kept", 2_000),
+                stored("sent-1", "sent too", 3_000, outgoing = true),
+                stored("7_1-0", "older than the history", 500),
+                stored("9_1-1", "muted", 2_500, login = "pest"),
+            ),
+        )
+        advanceUntilIdle()
+
+        val shown = buffers.messages("forsen").value
+        assertEquals(listOf("first", "kept", "sent too", "live"), shown.map { it.text })
+        assertTrue("faded like the rest of the history", shown[1].historical)
+        assertEquals("lukas", shown[2].login)
+    }
+
+    @Test
+    fun whispersStayOutOfTheChatWhenTurnedOffOrForAnotherAccount() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER Second :for the other account"))
+        filters = filters.copy(whispersInChat = false)
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :turned off"))
+        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "turned off too", timestamp = 0))
+        advanceUntilIdle()
+        assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
+        assertEquals("the inbox still gets both", 2, whispered.size)
+    }
 }

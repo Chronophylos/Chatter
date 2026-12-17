@@ -10,6 +10,8 @@ data class ChatFilters(
     val muted: MuteFilter = MuteFilter(),
     val rules: RuleEngine = RuleEngine(),
     val watchStreaks: Boolean = true,
+    /** Whether the active account's whispers also show in every open chat. */
+    val whispersInChat: Boolean = true,
 ) {
     /** Whether [item] is left out of the chat, before rules see it. */
     fun hides(item: ChatItem): Boolean = muted.mutes(item) || (item.watchStreak != null && !watchStreaks)
@@ -293,7 +295,81 @@ class IncomingMessages(
         val owner = recipient?.let(accountOf) ?: return
         val muted = filters().muted
         if (muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
+        val self = selfLogin()
+        if (recipient.equals(self, ignoreCase = true)) showInChats(whisper, self)
         onWhisper(whisper.copy(owner = owner), windows.isWatchingWhispers())
+    }
+
+    /**
+     * A whisper [owner] just sent, for the chats if [owner] is still the active account; see
+     * [showInChats]. Checked here on the worker, where an account switch cannot come in between.
+     */
+    fun sentWhisper(owner: String, whisper: InboxWhisper) {
+        val self = selfLogin()
+        if (self.isEmpty() || accountOf(self) != owner) return
+        showInChats(whisper.copy(outgoing = true), self)
+    }
+
+    /**
+     * Puts a whisper of the active account into every open channel, as each channel shows the
+     * user's name. All copies share one id, so a combined chat shows it once. Not counted as
+     * unread: a whisper is no news of the channel, and the inbox has it.
+     */
+    private fun showInChats(whisper: InboxWhisper, self: String) {
+        if (!filters().whispersInChat) return
+        // A received one keeps the inbox's id, so putting it back after a restart finds it there.
+        val id = WHISPER_ID_PREFIX + whisper.id.ifEmpty { UUID.randomUUID().toString() }
+        for (channel in buffers.channels()) {
+            buffers.add(whisperLine(channel, whisper, self, id, ownTimestamp(channel), historical = false))
+        }
+    }
+
+    /**
+     * Puts the active account's whispers from the inbox, [stored], back into [channel] after its
+     * history loaded, as far back as that history goes. The chat is only kept in memory, so after
+     * a restart they would be gone while the channel's messages around them come back.
+     */
+    fun restoreWhispers(channel: String, stored: List<InboxWhisper>) {
+        if (!filters().whispersInChat) return
+        val self = selfLogin().ifEmpty { return }
+        val oldest = buffers.oldestWritten(channel) ?: return
+        // A sent one has another id in the inbox than in the chat; its text tells it apart.
+        val shownSent = buffers.whispersIn(channel).filter { it.whisper?.outgoing == true }.mapTo(HashSet()) { it.text }
+        val muted = filters().muted
+        val lines = stored.filter { it.timestamp >= oldest && !(it.outgoing && it.text in shownSent) }
+            .filterNot { !it.outgoing && muted.mutes(it.login, it.displayName, it.text) }
+            .map { whisperLine(channel, it, self, WHISPER_ID_PREFIX + it.id, it.timestamp, historical = true) }
+        if (lines.isNotEmpty()) buffers.merge(channel, lines)
+    }
+
+    private fun whisperLine(channel: String, whisper: InboxWhisper, self: String, id: String, timestamp: Long, historical: Boolean): ChatItem {
+        val state = rooms.userState(channel)
+        val ownName = state["display-name"]?.ifEmpty { null } ?: self
+        val ownColor = MessageBuilder.parseColor(state["color"])
+        val partner = chatters.find(channel, whisper.login)
+        val partnerColor = whisper.color ?: partner?.color
+        // A sent whisper only has the display name when its recipient had to be looked up.
+        val partnerName = if (whisper.displayName == whisper.login) partner?.displayName ?: whisper.login else whisper.displayName
+        val line = WhisperLine(
+            toLogin = if (whisper.outgoing) whisper.login else self,
+            toDisplayName = if (whisper.outgoing) partnerName else ownName,
+            toColor = if (whisper.outgoing) partnerColor else ownColor,
+            outgoing = whisper.outgoing,
+            partnerUserId = whisper.userId,
+        )
+        return builder.buildWhisper(
+            channel = channel,
+            channelId = rooms.id(channel),
+            id = id,
+            login = if (whisper.outgoing) self else whisper.login,
+            displayName = if (whisper.outgoing) ownName else partnerName,
+            userId = if (whisper.outgoing) accountOf(self) else whisper.userId,
+            color = if (whisper.outgoing) ownColor else partnerColor,
+            text = whisper.text,
+            timestamp = timestamp,
+            whisper = line,
+            historical = historical,
+        )
     }
 
     private fun onClearChat(channel: String, msg: IrcMessage) {
@@ -303,7 +379,8 @@ class IncomingMessages(
             log?.fromIrc(channel, null, null, notices.chatCleared()) ?: system(channel, notices.chatCleared())
             return
         }
-        buffers.markDeleted(channel) { it.login == target }
+        // A whisper was not written in the channel, so a timeout there does not take it away.
+        buffers.markDeleted(channel) { it.login == target && it.whisper == null }
         val duration = msg.tag("ban-duration")
         if (target.equals(selfLogin(), ignoreCase = true)) {
             val seconds = duration?.toLongOrNull()
@@ -352,5 +429,7 @@ class IncomingMessages(
         const val MENTIONS_REMEMBERED = 800
 
         val SECONDS = Regex("\\d+")
+
+        const val WHISPER_ID_PREFIX = "whisper-"
     }
 }

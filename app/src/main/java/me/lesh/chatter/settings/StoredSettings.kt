@@ -80,6 +80,7 @@ internal object StoredSettings {
         linksFullScreen = p[LINKS_FULL_SCREEN] ?: false,
         chatAboveLinks = p[CHAT_ABOVE_LINKS] ?: true,
         userCardAttachments = p[USER_CARD_ATTACHMENTS] ?: true,
+        whispersInChat = p[WHISPERS_IN_CHAT] ?: true,
         mobileData = p[MOBILE_DATA]?.let { v -> MobileData.entries.firstOrNull { it.name == v } } ?: MobileData.Normal,
         carouselChannels = p[CAROUSEL_CHANNELS] ?: false,
         haptics = p[HAPTICS] ?: true,
@@ -161,6 +162,7 @@ internal object StoredSettings {
         p[LINKS_FULL_SCREEN] = s.linksFullScreen
         p[CHAT_ABOVE_LINKS] = s.chatAboveLinks
         p[USER_CARD_ATTACHMENTS] = s.userCardAttachments
+        p[WHISPERS_IN_CHAT] = s.whispersInChat
         p[MOBILE_DATA] = s.mobileData.name
         p[CAROUSEL_CHANNELS] = s.carouselChannels
         p[HAPTICS] = s.haptics
@@ -299,6 +301,7 @@ internal object StoredSettings {
     val LINKS_FULL_SCREEN = booleanPreferencesKey("links_full_screen")
     val CHAT_ABOVE_LINKS = booleanPreferencesKey("chat_above_links")
     val USER_CARD_ATTACHMENTS = booleanPreferencesKey("user_card_attachments")
+    val WHISPERS_IN_CHAT = booleanPreferencesKey("whispers_in_chat")
     val MOBILE_DATA = stringPreferencesKey("mobile_data")
     val IMAGE_HOSTS = stringPreferencesKey("image_hosts")
     val UPLOADER = stringPreferencesKey("uploader")

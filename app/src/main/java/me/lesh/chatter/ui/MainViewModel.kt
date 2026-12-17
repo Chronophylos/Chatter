@@ -691,17 +691,21 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         private set
     private var catchUpJob: Job? = null
 
-    /** Has Gemini Nano sum up [missed], the messages of [page] that arrived while away. */
+    /**
+     * Has Gemini Nano sum up [missed], the messages of [page] that arrived while away. Whispers are
+     * left out: they are not what happened in the channel.
+     */
     fun summarize(page: String, missed: List<ChatItem>) {
         catchUpJob?.cancel()
+        val fromChannel = missed.filter { it.whisper == null }
         val info = c.channels.info.value
         val name = c.channels.groups.value[page]?.displayName(info) ?: info[page]?.displayName ?: page
-        catchUp = CatchUpSummary(name, missed.size)
+        catchUp = CatchUpSummary(name, fromChannel.size)
         catchUpJob = viewModelScope.launch {
             try {
                 c.onDeviceModel.summarize(
                     channel = name,
-                    missed = missed,
+                    missed = fromChannel,
                     combined = ChannelGroup.isKey(page),
                     language = Locale.getDefault().getDisplayLanguage(Locale.ENGLISH),
                     ownLogin = c.auth.account?.login,
@@ -1620,6 +1624,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setSiteIconSource(source: SiteIconSource, on: Boolean) = saveSetting { setSiteIconSource(source, on) }
     fun moveSiteIconSource(source: SiteIconSource, by: Int) = saveSetting { moveSiteIconSource(source, by) }
     fun setUserCardAttachments(v: Boolean) = saveSetting { setUserCardAttachments(v) }
+    fun setWhispersInChat(v: Boolean) = saveSetting { setWhispersInChat(v) }
 
     /** Turns whatever was pasted into bare hosts. */
     fun addImageHost(input: String) {

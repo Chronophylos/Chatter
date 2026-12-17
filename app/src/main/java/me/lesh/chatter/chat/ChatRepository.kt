@@ -106,6 +106,8 @@ class ChatRepository(
     private val scope: CoroutineScope,
     /** See [IncomingMessages]. */
     onWrote: (userId: String, channelId: String) -> Unit,
+    /** The active account's whispers as the inbox keeps them, to put back into a reloaded chat. */
+    private val storedWhispers: () -> List<InboxWhisper> = { emptyList() },
     /** Injected for tests. */
     private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** Injected for tests. */
@@ -371,6 +373,11 @@ class ChatRepository(
         }
 
         scope.launch(worker) {
+            settings.map { it.whispersInChat }.distinctUntilChanged()
+                .collect { filters = filters.copy(whispersInChat = it) }
+        }
+
+        scope.launch(worker) {
             channelRepo.channels.collect { syncChannels(it) }
         }
 
@@ -622,6 +629,8 @@ class ChatRepository(
         threads.forgetOtherAccount()
         return scope.launch(worker) {
             countUnreadFor(auth.account?.userId)
+            // The previous account's whispers are not the new one's to see or answer.
+            buffers.dropWhispers()
             rooms.clear()
             joinedChannels = emptyList()
             syncChannels(channelRepo.channels.value)
@@ -877,6 +886,8 @@ class ChatRepository(
         buffers.dropEchoesOf(channel, items.filter { it.isOwn })
         // Asked for a first load too: one that failed before the drop can come in ahead of the gap's.
         val fresh = incoming.addHistory(channel, items, missed.missedFrom(channel), self)
+        // A gap after a reconnect only brings what the live chat missed; the whispers are there.
+        if (!missedOnly) incoming.restoreWhispers(channel, storedWhispers())
         AppLog.d(TAG, "Loaded ${items.size} recent message(s) for ${AppLog.channel(channel)}")
         items.firstNotNullOfOrNull { it.rewardId }?.let { rewards.seen(it, rooms.id(channel)) }
         scope.launch(worker) { pins.takeFromChat(channel) }
@@ -1009,6 +1020,15 @@ class ChatRepository(
         // Read already if the whisper tab was open, and then no notification.
         _whispers.trySend(whisper.copy(read = watched && active))
         if (!watched && active) _whisperEvents.tryEmit(whisper)
+    }
+
+    /**
+     * A whisper the user sent as [owner], shown in the chats too if that is still the active
+     * account. The inbox records it separately.
+     */
+    fun showSentWhisper(owner: String, login: String, userId: String?, displayName: String?, text: String) {
+        val whisper = InboxWhisper(id = "", login = login.lowercase(), userId = userId, displayName = displayName ?: login, text = text, timestamp = 0L)
+        scope.launch(worker) { incoming.sentWhisper(owner, whisper) }
     }
 
     /** A line of the app's own in the chat; [link] follows the text, and can show as a card. */

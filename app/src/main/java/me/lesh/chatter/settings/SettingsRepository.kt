@@ -157,6 +157,7 @@ class SettingsRepository(
     suspend fun setLinksFullScreen(v: Boolean) = edit { it[LINKS_FULL_SCREEN] = v }
     suspend fun setChatAboveLinks(v: Boolean) = edit { it[CHAT_ABOVE_LINKS] = v }
     suspend fun setUserCardAttachments(v: Boolean) = edit { it[USER_CARD_ATTACHMENTS] = v }
+    suspend fun setWhispersInChat(v: Boolean) = edit { it[WHISPERS_IN_CHAT] = v }
     suspend fun setMobileData(v: MobileData) = edit { it[MOBILE_DATA] = v.name }
     suspend fun setCarouselChannels(v: Boolean) = edit { it[CAROUSEL_CHANNELS] = v }
     suspend fun setHaptics(v: Boolean) = edit { it[HAPTICS] = v }
