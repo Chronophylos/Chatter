@@ -11,8 +11,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import me.lesh.chatter.chat.WhisperConversation
+import me.lesh.chatter.chat.conversationWith
 import me.lesh.chatter.chat.isDefaultPicture
-import me.lesh.chatter.chat.whispersWith
 import me.lesh.chatter.ui.FormSheet
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
@@ -125,7 +125,6 @@ fun InboxScreen(
     onBack: () -> Unit,
 ) {
     val mentions by vm.inboxMentions.collectAsStateWithLifecycle()
-    val whispers by vm.inboxWhispers.collectAsStateWithLifecycle()
     val conversations by vm.whisperConversations.collectAsStateWithLifecycle()
     val mentionUnread by vm.mentionUnread.collectAsStateWithLifecycle()
     val whisperUnread by vm.whisperUnread.collectAsStateWithLifecycle()
@@ -247,24 +246,24 @@ fun InboxScreen(
             )
             is InboxPage.Chat -> {
                 val with = shown.target
-                val messages = whispersWith(whispers, with.login)
-                val conversation = conversations.firstOrNull { it.login == with.login }
+                val conversation = conversations.conversationWith(with.login, with.userId)
+                val login = conversation?.login ?: with.login
                 // Read as they arrive while the conversation is open.
-                LaunchedEffect(with.login, messages.firstOrNull()?.id) { vm.markConversationRead(with.login) }
+                LaunchedEffect(conversation?.latest?.id) { conversation?.let(vm::markConversationRead) }
                 WhisperChat(
-                    name = nameOf(with.login, conversation?.displayName ?: with.displayName),
-                    nameColor = readableNameColor(conversation?.color, with.login, isAppInDarkTheme()),
-                    pictureUrl = pictures[with.login],
+                    name = nameOf(login, conversation?.displayName ?: with.displayName),
+                    nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
+                    pictureUrl = pictures[login],
                     imageLoader = vm.imageLoader,
-                    messages = messages,
+                    messages = conversation?.whispers.orEmpty(),
                     snackbar = snackbar,
                     onBack = vm::closeWhisper,
                     onSend = { text ->
-                        val result = vm.sendWhisper(with.login, conversation?.userId ?: with.userId, text)
+                        val result = vm.sendWhisper(login, conversation?.userId ?: with.userId, text)
                         if (result.sent) null else result.message
                     },
                     onDelete = {
-                        vm.clearConversation(with.login)
+                        conversation?.let(vm::clearConversation)
                         vm.closeWhisper()
                     },
                 )
@@ -515,7 +514,7 @@ private fun ConversationList(
     DayList(
         conversations,
         { it.latest.timestamp },
-        WhisperConversation::login,
+        WhisperConversation::key,
         byDay = false,
         footer = { WhisperHistoryNote(Modifier.fillMaxWidth().padding(top = 16.dp)) },
     ) { conversation ->

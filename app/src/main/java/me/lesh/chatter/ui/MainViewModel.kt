@@ -56,6 +56,7 @@ import me.lesh.chatter.chat.ScheduledMessage
 import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.irc.awaitConnected
+import me.lesh.chatter.chat.WhisperConversation
 import me.lesh.chatter.chat.WhisperResult
 import me.lesh.chatter.crash.Crash
 import me.lesh.chatter.crash.DeviceInfo
@@ -290,7 +291,6 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     val rewardNames = c.chat.rewards.names
     val rules = c.rules.rules
     val inboxMentions = c.inbox.mentions
-    val inboxWhispers = c.whisperInbox.whispers
     val whisperConversations = c.whisperInbox.conversations
 
     /** Profile pictures of the people in the inbox; see [requestPictures]. */
@@ -977,12 +977,12 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     suspend fun sendWhisper(login: String, userId: String?, text: String): WhisperResult =
         c.whisperSender.send(login, userId, text)
 
-    fun markConversationRead(login: String) {
-        viewModelScope.launch { c.whisperInbox.markConversationRead(login) }
+    fun markConversationRead(conversation: WhisperConversation) {
+        viewModelScope.launch { c.whisperInbox.markConversationRead(conversation) }
     }
 
-    fun clearConversation(login: String) {
-        viewModelScope.launch { c.whisperInbox.clearConversation(login) }
+    fun clearConversation(conversation: WhisperConversation) {
+        viewModelScope.launch { c.whisperInbox.clearConversation(conversation) }
     }
 
     fun markWhispersRead() {

@@ -140,17 +140,19 @@ class WhisperInboxRepository(
         else list.map { if (it.owner == me) it.copy(read = true) else it }
     }
 
-    /** Reads everything [login] sent the active account. */
-    suspend fun markConversationRead(login: String) = update { list ->
+    /** Reads everything in [conversation] that the active account received. */
+    suspend fun markConversationRead(conversation: WhisperConversation) = update { list ->
         val me = owner.value
-        val inConversation = { w: InboxWhisper -> w.owner == me && !w.read && w.login.equals(login, ignoreCase = true) }
+        val ids = conversation.whispers.mapTo(HashSet()) { it.id }
+        val inConversation = { w: InboxWhisper -> w.owner == me && !w.read && w.id in ids }
         if (list.none(inConversation)) list else list.map { if (inConversation(it)) it.copy(read = true) else it }
     }
 
-    /** Deletes the active account's conversation with [login]. */
-    suspend fun clearConversation(login: String) = update { list ->
+    /** Deletes the whispers of [conversation]; one that arrived after it was shown stays. */
+    suspend fun clearConversation(conversation: WhisperConversation) = update { list ->
         val me = owner.value
-        val inConversation = { w: InboxWhisper -> w.owner == me && w.login.equals(login, ignoreCase = true) }
+        val ids = conversation.whispers.mapTo(HashSet()) { it.id }
+        val inConversation = { w: InboxWhisper -> w.owner == me && w.id in ids }
         if (list.none(inConversation)) list else list.filterNot(inConversation)
     }
 

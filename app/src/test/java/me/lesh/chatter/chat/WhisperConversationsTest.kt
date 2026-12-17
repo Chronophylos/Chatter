@@ -12,11 +12,17 @@ import org.junit.Test
 /** Received and sent whispers become one conversation per person, like a chat app shows them. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperConversationsTest {
-    private fun received(id: String, login: String, name: String = login, read: Boolean = false, color: Int? = null) =
-        InboxWhisper(id = id, login = login, userId = "id-$login", displayName = name, text = "hi", timestamp = 0, color = color, read = read)
+    private fun received(
+        id: String,
+        login: String,
+        name: String = login,
+        read: Boolean = false,
+        color: Int? = null,
+        userId: String? = "id-$login",
+    ) = InboxWhisper(id = id, login = login, userId = userId, displayName = name, text = "hi", timestamp = 0, color = color, read = read)
 
-    private fun sent(id: String, login: String) =
-        InboxWhisper(id = id, login = login, displayName = login, text = "hey", timestamp = 0, read = true, outgoing = true)
+    private fun sent(id: String, login: String, userId: String? = null) =
+        InboxWhisper(id = id, login = login, userId = userId, displayName = login, text = "hey", timestamp = 0, read = true, outgoing = true)
 
     @Test
     fun groupsByPersonWithTheMostRecentFirst() {
@@ -41,6 +47,54 @@ class WhisperConversationsTest {
     }
 
     @Test
+    fun keepsOneConversationWhenTheyChangeTheirName() {
+        val conversations = conversationsOf(
+            listOf(
+                received("4", "mila_new", name = "Mila_New", userId = "7"),
+                sent("3", "mila_old"),
+                received("2", "mila_old", name = "Mila_Old", userId = "7", color = 5),
+                received("1", "mila_old", name = "Mila_Old", userId = null),
+            ),
+        )
+        val conversation = conversations.single()
+        assertEquals("mila_new", conversation.login)
+        assertEquals("Mila_New", conversation.displayName)
+        assertEquals("7", conversation.userId)
+        assertEquals(5, conversation.color)
+        assertEquals(listOf("4", "3", "2", "1"), conversation.whispers.map { it.id })
+        assertEquals(3, conversation.unread)
+    }
+
+    @Test
+    fun aLoginTakenOverBySomeoneElseStartsTheirOwnConversation() {
+        val conversations = conversationsOf(
+            listOf(
+                received("3", "mila", userId = "8"),
+                sent("2", "mila"),
+                received("1", "mila", userId = "7"),
+            ),
+        )
+        assertEquals(listOf(listOf("3", "2"), listOf("1")), conversations.map { c -> c.whispers.map { it.id } })
+        assertEquals(2, conversations.map { it.key }.distinct().size)
+    }
+
+    @Test
+    fun anAllDigitLoginIsNotTakenForAUserId() {
+        val conversations = conversationsOf(listOf(sent("2", "7"), received("1", "mila", userId = "7")))
+        assertEquals(listOf("7", "mila"), conversations.map { it.login })
+    }
+
+    @Test
+    fun anOldLoginStillFindsTheConversation() {
+        val conversations = conversationsOf(
+            listOf(received("3", "bob"), received("2", "mila_new", userId = "7"), received("1", "mila_old", userId = "7")),
+        )
+        assertEquals("mila_new", conversations.conversationWith("Mila_Old", userId = null)?.login)
+        assertEquals("mila_new", conversations.conversationWith("someone", userId = "7")?.login)
+        assertEquals(null, conversations.conversationWith("someone", userId = null))
+    }
+
+    @Test
     fun aSentWhisperIsKeptForTheAccountThatSentIt() = runTest {
         val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
         inbox.add(received("1", "mila", name = "Mila").copy(owner = "me"))
@@ -51,7 +105,7 @@ class WhisperConversationsTest {
         assertTrue(reply.outgoing)
         assertTrue(reply.read)
         assertEquals("Mila", reply.displayName)
-        assertEquals(listOf("on my way", "hi"), whispersWith(inbox.whispers.value, "mila").map { it.text })
+        assertEquals(listOf("on my way", "hi"), inbox.conversations.value.single().whispers.map { it.text })
     }
 
     @Test
@@ -67,12 +121,13 @@ class WhisperConversationsTest {
         val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
         inbox.add(received("2", "bob").copy(owner = "me"))
         inbox.add(received("1", "mila").copy(owner = "me"))
+        runCurrent()
 
-        inbox.markConversationRead("MILA")
+        inbox.markConversationRead(inbox.conversations.value.conversationWith("MILA", userId = null)!!)
         runCurrent()
         assertEquals(mapOf("mila" to 0, "bob" to 1), inbox.conversations.value.associate { it.login to it.unread })
 
-        inbox.clearConversation("bob")
+        inbox.clearConversation(inbox.conversations.value.conversationWith("bob", userId = null)!!)
         runCurrent()
         assertEquals(listOf("mila"), inbox.conversations.value.map { it.login })
     }

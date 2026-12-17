@@ -21,7 +21,7 @@ import me.lesh.chatter.channels.ChannelInfo
 import me.lesh.chatter.chat.InboxMention
 import me.lesh.chatter.chat.InboxWhisper
 import me.lesh.chatter.chat.conversationsOf
-import me.lesh.chatter.chat.whispersWith
+import me.lesh.chatter.chat.conversationWith
 import me.lesh.chatter.settings.ThemeMode
 import me.lesh.chatter.ui.theme.ChatterTheme
 import me.lesh.chatter.ui.theme.readableNameColor
@@ -119,7 +119,7 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
             nameColor = readableNameColor(0xFFFF69B4.toInt(), "mila", dark),
             pictureUrl = SamplePictures["mila"],
             imageLoader = sampleImageLoader(),
-            messages = if (empty) emptyList() else whispersWith(sampleWhispers(now), "mila"),
+            messages = if (empty) emptyList() else conversationsOf(sampleWhispers(now)).conversationWith("mila", null)?.whispers.orEmpty(),
             snackbar = remember { SnackbarHostState() },
             onBack = {},
             onSend = { null },
