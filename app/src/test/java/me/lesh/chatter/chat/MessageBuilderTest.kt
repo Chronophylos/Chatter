@@ -493,4 +493,10 @@ class MessageBuilderTest {
         assertEquals(listOf("Kappa"), builder.whisperSegments("Kappa hi", emotesTag = null, outgoing = true).emoteNames())
     }
 
+    @Test
+    fun aWhisperKeepsItsLinksForTheBubbleToOpen() {
+        val segments = builder.whisperSegments("look https://example.com/a?b=1 Kappa", emotesTag = null, outgoing = false)
+        assertEquals(listOf("https://example.com/a?b=1"), segments.filterIsInstance<Segment.Link>().map { it.url })
+    }
+
 }
