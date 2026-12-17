@@ -30,8 +30,21 @@ object SendLimits {
     /** Twitch's maximum message length, in characters as a person counts them. */
     const val MAX_LENGTH = 500
 
-    /** From here on the input shows the remaining characters. */
-    const val COUNTER_FROM = 400
+    /**
+     * The longest whisper Twitch delivers whole to someone who has whispered the user before. To
+     * anyone else it cuts a whisper at [MAX_LENGTH], without saying so.
+     */
+    const val WHISPER_MAX_LENGTH = 10_000
+
+    /**
+     * The longest whisper to send to someone. Chatter only knows the whispers that came while it was
+     * connected, so without one from [them] it takes the shorter limit, which holds either way.
+     */
+    fun whisperMaxLength(them: List<InboxWhisper>): Int =
+        if (them.any { !it.outgoing }) WHISPER_MAX_LENGTH else MAX_LENGTH
+
+    /** From here on the input shows the remaining characters: the last fifth before [maxLength]. */
+    fun counterFrom(maxLength: Int): Int = maxLength - maxLength / 5
 
     /** Characters as Twitch counts them: an emoji of two UTF-16 units is one. */
     fun length(text: String): Int = text.codePointCount(0, text.length)

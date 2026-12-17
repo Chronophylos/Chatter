@@ -106,6 +106,7 @@ import me.lesh.chatter.util.INBOX_TAB_SAVED
 import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.SavedMessages
+import me.lesh.chatter.chat.Segment
 import me.lesh.chatter.ui.chat.rememberChatStyle
 import android.content.ClipData
 import androidx.compose.ui.platform.LocalClipboard
@@ -250,23 +251,30 @@ fun InboxScreen(
                 val login = conversation?.login ?: with.login
                 // Read as they arrive while the conversation is open.
                 LaunchedEffect(conversation?.latest?.id) { conversation?.let(vm::markConversationRead) }
+                val whispers = conversation?.whispers.orEmpty()
+                // Again once emotes arrive, as on the Saved tab.
+                var drawn by remember { mutableStateOf(emptyMap<String, List<Segment>>()) }
+                LaunchedEffect(whispers, emoteVersion) { drawn = vm.drawWhispers(whispers) }
+                val name = nameOf(login, conversation?.displayName ?: with.displayName)
                 WhisperChat(
-                    name = nameOf(login, conversation?.displayName ?: with.displayName),
+                    name = name,
                     nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
                     pictureUrl = pictures[login],
-                    imageLoader = vm.imageLoader,
-                    messages = conversation?.whispers.orEmpty(),
+                    imageLoader = savedLoader,
+                    messages = whispers,
+                    drawn = drawn,
+                    style = style,
                     snackbar = snackbar,
                     onBack = vm::closeWhisper,
-                    onSend = { text ->
-                        val result = vm.sendWhisper(login, conversation?.userId ?: with.userId, text)
-                        if (result.sent) null else result.message
-                    },
                     onDelete = {
                         conversation?.let(vm::clearConversation)
                         vm.closeWhisper()
                     },
-                )
+                ) { background ->
+                    WhisperInput(
+                        vm, login, conversation?.userId ?: with.userId, name, whispers, savedLoader, background, snackbar,
+                    )
+                }
             }
         }
     }

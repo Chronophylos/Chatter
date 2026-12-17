@@ -20,6 +20,16 @@ class SendLimitsTest {
     }
 
     @Test
+    fun aWhisperMayBeLongOnlyToSomeoneWhoWhisperedTheUser() {
+        fun whisper(outgoing: Boolean) = InboxWhisper("1", "friend", displayName = "Friend", text = "hi", timestamp = 0, outgoing = outgoing)
+        assertEquals(500, SendLimits.whisperMaxLength(emptyList()))
+        assertEquals(500, SendLimits.whisperMaxLength(listOf(whisper(outgoing = true))))
+        assertEquals(10_000, SendLimits.whisperMaxLength(listOf(whisper(outgoing = true), whisper(outgoing = false))))
+        assertEquals(400, SendLimits.counterFrom(500))
+        assertEquals(8_000, SendLimits.counterFrom(10_000))
+    }
+
+    @Test
     fun slowModeHoldsBackViewersOnly() {
         val slow = RoomState(slow = 30)
         assertEquals(30, SendLimits.slowSeconds(slow, ChatRole.Viewer))

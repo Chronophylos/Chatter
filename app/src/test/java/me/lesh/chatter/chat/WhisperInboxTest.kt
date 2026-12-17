@@ -64,6 +64,28 @@ class WhisperInboxTest {
     }
 
     @Test
+    fun aWhisperGetsTheEmotesItLackedOnce() = runTest {
+        val inbox = WhisperInboxRepository(MemoryStore(), active, accounts, backgroundScope)
+        inbox.add(whisper("1", owner = "b"))
+        inbox.markAllRead()
+        inbox.addEmotes(whisper("1", owner = "b").copy(text = "other", emotes = "25:0-4"))
+        inbox.addEmotes(whisper("1", owner = "b").copy(emotes = "1902:0-4"))
+        runCurrent()
+        val kept = inbox.whispers.value.single()
+        assertEquals("25:0-4", kept.emotes)
+        assertEquals("secret", kept.text)
+        assertEquals(true, kept.read)
+    }
+
+    @Test
+    fun emotesForAWhisperNotKeptAddNothing() = runTest {
+        val inbox = WhisperInboxRepository(MemoryStore(), active, accounts, backgroundScope)
+        inbox.addEmotes(whisper("1", owner = "b").copy(emotes = "25:0-4"))
+        runCurrent()
+        assertEquals(emptyList<InboxWhisper>(), inbox.whispers.value)
+    }
+
+    @Test
     fun aWhisperWithoutAnAccountIsNotStored() = runTest {
         val inbox = WhisperInboxRepository(MemoryStore(), active, accounts, backgroundScope)
         inbox.add(whisper("1", owner = null))

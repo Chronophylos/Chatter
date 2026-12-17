@@ -37,6 +37,11 @@ data class InboxWhisper(
     val owner: String? = null,
     /** Sent by the user. Twitch keeps no history to read, so this is the only record of it. */
     val outgoing: Boolean = false,
+    /**
+     * Twitch's emote positions, as IRC's `emotes` tag. Only IRC sends them: a sent whisper and one
+     * from EventSub have none, and older rows neither.
+     */
+    val emotes: String? = null,
 ) {
     companion object {
         /**
@@ -57,6 +62,7 @@ data class InboxWhisper(
                 // Whispers carry no send time; they arrive as they are written.
                 timestamp = System.currentTimeMillis(),
                 color = MessageBuilder.parseColor(msg.tag("color")),
+                emotes = msg.tag("emotes")?.ifEmpty { null },
             )
         }
 
@@ -73,6 +79,9 @@ data class InboxWhisper(
         )
     }
 }
+
+/** What the chat hands the inbox: a whisper to keep, or with [emotesOnly] the emotes of one it keeps. */
+data class WhisperForInbox(val whisper: InboxWhisper, val emotesOnly: Boolean = false)
 
 /** Every whisper received, newest first, kept across restarts. */
 class WhisperInboxRepository(
@@ -116,6 +125,16 @@ class WhisperInboxRepository(
             list.any { it.id == whisper.id && it.owner == account } -> list
             else -> (listOf(whisper) + list).take(LIMIT)
         }
+    }
+
+    /**
+     * Gives the whisper kept under [whisper]'s id and owner the emotes it lacked, which IRC's copy
+     * brings when EventSub's came first. One muted or deleted meanwhile stays away.
+     */
+    suspend fun addEmotes(whisper: InboxWhisper) = update { list ->
+        val kept = list.indexOfFirst { it.id == whisper.id && it.owner == whisper.owner }
+        if (kept < 0 || list[kept].emotes != null || whisper.emotes == null) list
+        else list.toMutableList().also { it[kept] = it[kept].copy(emotes = whisper.emotes) }
     }
 
     /**

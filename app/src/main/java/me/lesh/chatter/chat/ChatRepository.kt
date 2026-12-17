@@ -193,6 +193,7 @@ class ChatRepository(
         accountOf = { login -> auth.accounts.value.firstOrNull { it.login.equals(login, ignoreCase = true) }?.userId },
         onMention = ::onMention,
         onWhisper = ::onWhisper,
+        onWhisperEmotes = { _whispers.trySend(WhisperForInbox(it, emotesOnly = true)) },
         onRoomFound = { channelId -> loadEmotesAndBadges(channelId) },
         sharedChats = sharedChats,
         onSharedChatStarted = { channel -> scope.launch { loadSharedChat(channel) } },
@@ -257,13 +258,14 @@ class ChatRepository(
      */
     val inboxMentions: Flow<MentionEvent> = _inboxMentions.receiveAsFlow()
 
-    private val _whispers = Channel<InboxWhisper>(Channel.UNLIMITED)
+    private val _whispers = Channel<WhisperForInbox>(Channel.UNLIMITED)
     /**
      * Whispers, each with the account it was sent to as [InboxWhisper.owner], for the inbox, which
      * is their one collector. They come over EventSub with `user:read:whispers` and over IRC with
-     * `whispers:read`; older logins lack the first.
+     * `whispers:read`; older logins lack the first. One may come again, with the emotes only IRC's
+     * copy carries. One channel for both, so the emotes never come before their whisper.
      */
-    val whispers: Flow<InboxWhisper> = _whispers.receiveAsFlow()
+    val whispers: Flow<WhisperForInbox> = _whispers.receiveAsFlow()
 
     private val _whisperEvents = MutableSharedFlow<InboxWhisper>(extraBufferCapacity = 16)
     /** Whispers that arrived while the whisper tab was not open, for the notification. */
@@ -525,6 +527,15 @@ class ChatRepository(
         }
     }
 
+    /** The text of each of [whispers] by its id, drawn with emotes; see [MessageBuilder.whisperSegments]. */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>): Map<String, List<Segment>> = withContext(worker) {
+        whispers.associate { whisper ->
+            // As in drawSaved: up to 500 rows, and the chat takes its turn between them.
+            yield()
+            whisper.id to builder.whisperSegments(whisper.text, whisper.emotes, whisper.outgoing)
+        }
+    }
+
     /** The newest messages in memory across all channels, oldest first, for trying a rule on. */
     suspend fun newestMessages(limit: Int): List<ChatItem> = buffers.newest(limit)
 
@@ -533,6 +544,11 @@ class ChatRepository(
     /** Display names of recently active chatters, most recent first. */
     suspend fun chatters(channel: String): List<String> = withContext(worker) {
         chatterRegistry.names(channel)
+    }
+
+    /** [chatters] of every open channel, each name once. */
+    suspend fun chattersEverywhere(): List<String> = withContext(worker) {
+        buffers.channels().flatMap { chatterRegistry.names(it) }.distinctBy { it.lowercase() }
     }
 
     /** See [OutgoingMessages.send]. */
@@ -1022,7 +1038,7 @@ class ChatRepository(
         // the whisper tab and the notifications are the active account's.
         val active = whisper.owner == auth.account?.userId
         // Read already if the whisper tab was open, and then no notification.
-        _whispers.trySend(whisper.copy(read = watched && active))
+        _whispers.trySend(WhisperForInbox(whisper.copy(read = watched && active)))
         if (!watched && active) _whisperEvents.tryEmit(whisper)
     }
 

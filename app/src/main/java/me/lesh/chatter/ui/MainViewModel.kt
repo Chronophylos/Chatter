@@ -57,7 +57,8 @@ import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.irc.awaitConnected
 import me.lesh.chatter.chat.WhisperConversation
-import me.lesh.chatter.chat.WhisperResult
+import me.lesh.chatter.chat.InboxWhisper
+import me.lesh.chatter.chat.Segment
 import me.lesh.chatter.crash.Crash
 import me.lesh.chatter.crash.DeviceInfo
 import me.lesh.chatter.emotes.Emoji
@@ -496,16 +497,21 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         c.emotes.available(channel?.let { c.chat.rooms.id(it) })
     }
 
+    /** The whisper being written in the open conversation; see [WhisperDraft]. */
+    internal val whisperDraft = WhisperDraft()
+
     internal val autocomplete: InputSuggestions = InputSuggestions(
         scope = viewModelScope,
         composer = composer,
         picture = picture,
+        whisper = whisperDraft,
         settings = settings,
         botCommands = c.botCommands,
         twitchCommands = c.twitchCommands,
         roleIn = ::roleIn,
         chatters = c.chat::chatters,
         emotesFor = inputEmotes::forChannel,
+        whisperNames = c.chat::chattersEverywhere,
         emoji = c.emoji::all,
         rememberEmote = { name -> saveSetting { addRecentEmote(name) } },
     )
@@ -974,8 +980,29 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         viewModelScope.launch { c.inbox.clear() }
     }
 
-    suspend fun sendWhisper(login: String, userId: String?, text: String): WhisperResult =
-        c.whisperSender.send(login, userId, text)
+    /** Shows the draft for the conversation with [login]. */
+    fun showWhisperDraft(login: String) = whisperDraft.show(c.auth.account?.userId, login)
+
+    /** See [WhisperDraft.leave]. */
+    fun leaveWhisperDraft(login: String) = whisperDraft.leave(c.auth.account?.userId, login)
+
+    /** Sends the whisper written to [login]; null once it went out, or why Twitch refused it. */
+    suspend fun sendWhisper(login: String, userId: String?): String? {
+        val account = c.auth.account?.userId
+        val typed = whisperDraft.text
+        val result = c.whisperSender.send(login, userId, typed.text, account)
+        if (!result.sent) return result.message
+        whisperDraft.sent(account, login, typed)
+        return null
+    }
+
+    /** Puts [text] into the whisper to send it again, with the cursor at its end. */
+    fun reuseInWhisper(text: String) {
+        autocomplete.onWhisperTextChange(TextFieldValue(text, TextRange(text.length)))
+    }
+
+    /** The text of each of [whispers] by its id, drawn with emotes. */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>): Map<String, List<Segment>> = c.chat.drawWhispers(whispers)
 
     fun markConversationRead(conversation: WhisperConversation) {
         viewModelScope.launch { c.whisperInbox.markConversationRead(conversation) }

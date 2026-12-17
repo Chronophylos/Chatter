@@ -398,6 +398,39 @@ fun MessageRow(
 }
 
 /**
+ * A message's text alone, with its emotes, for a place that draws its own frame around it, such as
+ * a whisper's bubble. Emotes keep the size they have in the chat, whatever [textStyle]'s size.
+ */
+@Composable
+fun MessageText(
+    segments: List<Segment>,
+    style: ChatStyle,
+    imageLoader: ImageLoader,
+    textStyle: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val built = remember(segments, style) { buildBody(segments, style) }
+    val measured = pendingAspects(built)
+    val chatEmoteEm = if (style.largeEmotes) LARGE_EMOTE_EM else EMOTE_EM
+    val emoteEm = chatEmoteEm * style.fontSize / textStyle.fontSize.value
+    val inlineContent = remember(built, imageLoader, measured, emoteEm, style.smallEmotes, style.emoteFrameRate, style.largeEmotes) {
+        built.inline.mapValues { (_, data) ->
+            inlineFor(data, imageLoader, null, style.smallEmotes, style.emoteFrameRate, emoteEm, style.largeEmotes)
+        }
+    }
+    val lineSpacing = textStyle.lineHeight.value / textStyle.fontSize.value
+    val text = remember(built, lineSpacing, emoteEm) { built.bodyText(lineSpacing, emoteEm) }
+    Text(
+        text = text,
+        inlineContent = inlineContent,
+        color = color,
+        style = textStyle.copy(lineHeightStyle = LINES_FIT_EMOTES),
+        modifier = modifier,
+    )
+}
+
+/**
  * Each line is as tall as the line spacing asks, and a line with an emote as tall as its emote.
  * Compose's usual mode gives every line of a message the same height, so one emote would either
  * reach into the line above or spread all lines of the message as far apart as the emote is tall.

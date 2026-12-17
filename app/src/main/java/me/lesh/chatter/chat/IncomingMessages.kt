@@ -44,6 +44,8 @@ class IncomingMessages(
      * A whisper with its [InboxWhisper.owner] set, and whether the whisper tab was in front.
      */
     private val onWhisper: (whisper: InboxWhisper, watched: Boolean) -> Unit,
+    /** A whisper given already, again with the emotes it lacked; see [WhisperInboxRepository.add]. */
+    private val onWhisperEmotes: (whisper: InboxWhisper) -> Unit = {},
     /**
      * A channel reported its Twitch id for the first time; its emotes and badges can be fetched.
      */
@@ -309,10 +311,26 @@ class IncomingMessages(
     }
 
     private fun receiveWhisper(route: WhisperCopies.Route, whisper: InboxWhisper, owner: String, self: String, toActiveAccount: Boolean) {
-        if (!whisperCopies.isFirst(route, owner, whisper.login, whisper.text)) return
+        val earlier = whisperCopies.earlierCopy(route, owner, whisper.login, whisper.text, whisper.id)
+        if (earlier != null) {
+            // EventSub sends no emotes, so IRC's copy coming second still brings them.
+            if (whisper.emotes != null) addWhisperEmotes(whisper.copy(id = earlier, owner = owner), self, toActiveAccount)
+            return
+        }
         if (filters().muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
         if (toActiveAccount) showInChats(whisper, self)
         onWhisper(whisper.copy(owner = owner), windows.isWatchingWhispers())
+    }
+
+    /** Draws the copy kept of [whisper] again with its emotes, and has the inbox keep them. */
+    private fun addWhisperEmotes(whisper: InboxWhisper, self: String, toActiveAccount: Boolean) {
+        if (toActiveAccount && filters().whispersInChat) {
+            val id = WHISPER_ID_PREFIX + whisper.id
+            for (channel in buffers.channels()) {
+                buffers.update(channel, id) { shown -> whisperLine(channel, whisper, self, id, shown.timestamp, shown.historical) }
+            }
+        }
+        onWhisperEmotes(whisper)
     }
 
     /**
@@ -381,6 +399,7 @@ class IncomingMessages(
             userId = if (whisper.outgoing) accountOf(self) else whisper.userId,
             color = if (whisper.outgoing) ownColor else partnerColor,
             text = whisper.text,
+            emotesTag = whisper.emotes,
             timestamp = timestamp,
             whisper = line,
             historical = historical,

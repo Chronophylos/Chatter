@@ -1,0 +1,1 @@
+minor: Count down the characters left in a whisper and keep one too long for Twitch from going out

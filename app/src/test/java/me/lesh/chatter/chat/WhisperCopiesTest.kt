@@ -12,7 +12,7 @@ class WhisperCopiesTest {
     private val copies = WhisperCopies { clock }
 
     private fun arrives(route: WhisperCopies.Route, text: String, login: String = "someone", owner: String = "1") =
-        copies.isFirst(route, owner, login, text)
+        copies.earlierCopy(route, owner, login, text, id = "$route $text") == null
 
     @Test
     fun theSecondCopyIsDroppedWhicheverWayCameFirst() {
@@ -20,6 +20,12 @@ class WhisperCopiesTest {
         assertFalse(arrives(EventSub, "hi"))
         assertTrue(arrives(EventSub, "again"))
         assertFalse(arrives(Irc, "again"))
+    }
+
+    @Test
+    fun theSecondCopyNamesTheFirst() {
+        assertEquals(null, copies.earlierCopy(EventSub, "1", "someone", "hi", "first"))
+        assertEquals("first", copies.earlierCopy(Irc, "1", "someone", "hi", "second"))
     }
 
     @Test

@@ -566,9 +566,13 @@ class AppContainer(
         }
         // A whisper already names its account; the active one may have changed since it arrived.
         scope.launch {
-            chat.whispers.collect {
-                AppLog.d("Chat", "Whisper arrived")
-                whisperInbox.add(it)
+            chat.whispers.collect { (whisper, emotesOnly) ->
+                if (emotesOnly) {
+                    whisperInbox.addEmotes(whisper)
+                } else {
+                    AppLog.d("Chat", "Whisper arrived")
+                    whisperInbox.add(whisper)
+                }
             }
         }
         // Side by side: the login decides when the chat can show and connect, and the chat waits

@@ -478,4 +478,19 @@ class MessageBuilderTest {
         assertEquals("OMEGALUL", (rebuilt.segments.single() as Segment.EmoteSeg).emote.name)
     }
 
+    private fun List<Segment>.emoteNames() = filterIsInstance<Segment.EmoteSeg>().map { it.emote.name }
+
+    @Test
+    fun aWhisperShowsTheTwitchEmotesItCameWithAndGlobalOnes() {
+        val received = builder.whisperSegments("PogChamp OMEGALUL Kappa", emotesTag = "305954156:0-7", outgoing = false)
+        assertEquals("only the positions say which Twitch emotes it has", listOf("PogChamp", "OMEGALUL"), received.emoteNames())
+        assertEquals("305954156", (received.first() as Segment.EmoteSeg).emote.id)
+    }
+
+    @Test
+    fun aWhisperWithoutPositionsShowsTheTwitchEmotesTheUserHas() {
+        assertEquals(listOf("Kappa"), builder.whisperSegments("Kappa hi", emotesTag = null, outgoing = false).emoteNames())
+        assertEquals(listOf("Kappa"), builder.whisperSegments("Kappa hi", emotesTag = null, outgoing = true).emoteNames())
+    }
+
 }

@@ -64,6 +64,7 @@ class IncomingMessagesTest {
     private val mentionOwners = mutableListOf<String?>()
     private var self = "lukas"
     private val whispered = mutableListOf<Pair<InboxWhisper, Boolean>>()
+    private val whisperEmotes = mutableListOf<InboxWhisper>()
     private val roomsFound = mutableListOf<String>()
     private val refused = mutableListOf<String>()
     private val wrote = mutableListOf<Pair<String, String>>()
@@ -93,6 +94,7 @@ class IncomingMessagesTest {
             mentionOwners += owner
         },
         onWhisper = { whisper, watched -> whispered += whisper to watched },
+        onWhisperEmotes = { whisperEmotes += it },
         onRoomFound = { roomsFound += it },
         onRefused = { channel, echoId -> refused += "$channel/$echoId" },
         onWrote = { userId, channelId -> wrote += userId to channelId },
@@ -758,6 +760,33 @@ class IncomingMessagesTest {
 
         incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER Second :twice"))
         assertEquals("the same text to another account is its own whisper", listOf("1", "2"), whispered.map { it.first.owner })
+    }
+
+    @Test
+    fun ircsCopyComingSecondBringsTheEmotesEventSubLacks() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.whisperFromEventSub("1", whispered("Kappa hi", id = "es-1"))
+        advanceUntilIdle()
+        assertTrue(buffers.whispersIn("forsen").single().segments.none { it is Segment.EmoteSeg })
+
+        incoming.handle(line("@emotes=25:0-4;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :Kappa hi"))
+        advanceUntilIdle()
+        assertEquals(1, whispered.size)
+        val later = whisperEmotes.single()
+        assertEquals("es-1", later.id)
+        assertEquals("1", later.owner)
+        assertEquals("25:0-4", later.emotes)
+        val shown = buffers.whispersIn("forsen").single()
+        shown.body.prepare()
+        assertEquals("25", (shown.segments.first() as Segment.EmoteSeg).emote.id)
+    }
+
+    @Test
+    fun ircsCopyComingFirstKeepsItsEmotes() = runTest(dispatcher) {
+        incoming.handle(line("@emotes=25:0-4;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :Kappa hi"))
+        incoming.whisperFromEventSub("1", whispered("Kappa hi"))
+        assertEquals("25:0-4", whispered.single().first.emotes)
+        assertTrue(whisperEmotes.isEmpty())
     }
 
     @Test

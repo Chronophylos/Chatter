@@ -4,19 +4,30 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
 import me.lesh.chatter.ChatterApp
+import me.lesh.chatter.R
 import me.lesh.chatter.channels.ChannelInfo
 import me.lesh.chatter.chat.InboxMention
 import me.lesh.chatter.chat.InboxWhisper
@@ -31,6 +42,7 @@ import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.SavedMessage
 import me.lesh.chatter.chat.Snippet
 import me.lesh.chatter.settings.Settings
+import me.lesh.chatter.ui.chat.InputBar
 import me.lesh.chatter.ui.chat.rememberChatStyle
 
 /*
@@ -120,11 +132,29 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
             pictureUrl = SamplePictures["mila"],
             imageLoader = sampleImageLoader(),
             messages = if (empty) emptyList() else conversationsOf(sampleWhispers(now)).conversationWith("mila", null)?.whispers.orEmpty(),
+            drawn = emptyMap(),
+            style = rememberChatStyle(Settings(), emptyMap()),
             snackbar = remember { SnackbarHostState() },
             onBack = {},
-            onSend = { null },
             onDelete = {},
-        )
+        ) { background ->
+            InputBar(
+                value = TextFieldValue(""),
+                onValueChange = {},
+                enabled = true,
+                replyTo = null,
+                suggestions = emptyList(),
+                imageLoader = sampleImageLoader(),
+                onSuggestion = {},
+                onCancelReply = null,
+                emotePicker = null,
+                onSend = {},
+                recentlySent = { emptyList() },
+                onReuseSent = {},
+                hint = stringResource(R.string.whisper_reply_title, "Mila"),
+                modifier = Modifier.fillMaxWidth().background(background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+            )
+        }
     }
 }
 
