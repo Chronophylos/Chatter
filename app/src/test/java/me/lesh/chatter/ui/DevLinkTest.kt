@@ -27,6 +27,13 @@ class DevLinkTest {
     }
 
     @Test
+    fun opensOneWhisperConversation() {
+        assertEquals(DevLink.Whisper("xqc"), DevLink.parse("chatter-dev://inbox/whispers/XQC"))
+        assertNull(DevLink.parse("chatter-dev://inbox/saved/xqc"))
+        assertNull(DevLink.parse("chatter-dev://inbox/whispers/xqc/more"))
+    }
+
+    @Test
     fun opensASettingsPageAndThePageWithin() {
         assertEquals(DevLink.Settings(null, null), DevLink.parse("chatter-dev://settings"))
         assertEquals(DevLink.Settings(SettingsPage.Storage, null), DevLink.parse("chatter-dev://settings/storage"))

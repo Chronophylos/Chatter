@@ -33,6 +33,9 @@ internal sealed interface DevLink {
 
     data class Inbox(val tab: Int) : DevLink
 
+    /** The whisper conversation with [login], in the inbox. */
+    data class Whisper(val login: String) : DevLink
+
     /** The settings home without [page] or [subPage]; a [subPage] alone goes back to the home. */
     data class Settings(val page: SettingsPage?, val subPage: SettingsSubPage?) : DevLink
 
@@ -58,7 +61,8 @@ internal sealed interface DevLink {
                     emptyList<String>(), listOf("mentions") -> Inbox(INBOX_TAB_MENTIONS)
                     listOf("whispers") -> Inbox(INBOX_TAB_WHISPERS)
                     listOf("saved") -> Inbox(INBOX_TAB_SAVED)
-                    else -> null
+                    else -> arguments.takeIf { it.size == 2 && plain(it[0]) == "whispers" }
+                        ?.let { Whisper(it[1].lowercase()) }
                 }
                 "settings" -> settings(arguments.map(::plain))
                 else -> null

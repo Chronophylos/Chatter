@@ -26,6 +26,7 @@ comments, commits, changelog entries, pull requests, docs — is in English.
    - `chatters/<channel>`: who is in the chat of a channel you moderate
    - `unban-requests/<channel>`: the open unban requests of a channel you moderate
    - `inbox`, `inbox/whispers`, `inbox/saved`
+   - `inbox/whispers/<login>`: the whisper conversation with that person
    - `settings`, `settings/<page>`, `settings/<page>/<sub-page>`: names from `SettingsPage` and
      `SettingsSubPage` in `SettingsScreen.kt`, in any case, e.g. `settings/filters/mute-keywords`
 
