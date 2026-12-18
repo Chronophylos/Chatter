@@ -66,6 +66,7 @@ import me.lesh.chatter.chat.BotListFiles
 import me.lesh.chatter.net.BotApi
 import me.lesh.chatter.chat.WhisperFiles
 import me.lesh.chatter.chat.WhisperInboxRepository
+import me.lesh.chatter.chat.WhisperOutbox
 import me.lesh.chatter.chat.WhisperResult
 import me.lesh.chatter.chat.WhisperSender
 import me.lesh.chatter.chat.XPostSource
@@ -325,6 +326,7 @@ class AppContainer(
         chat.showSentWhisper(sent)
         whisperInbox.addSent(sent)
     }
+    val whisperOutbox = WhisperOutbox(scope) { whisperSender.send(it.login, it.userId, it.text, it.owner, it.id, it.timestamp) }
     private val chatters = ChatterRegistry()
     private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = { userId ->
         // Checked after reading: an account switch while reading leaves the previous account's answer behind.
@@ -442,6 +444,7 @@ class AppContainer(
             emotes.forgetTwitchUserEmotes(userIds)
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
+            whisperOutbox.forget(userIds)
             notifier.forgetWhisperShortcuts(userIds)
             sevenTvEditing.forget(userIds)
             settings.forgetOwnSevenTvStyle(userIds)

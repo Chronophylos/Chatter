@@ -66,4 +66,6 @@ data class WhisperPartner(val login: String, val userId: String?) {
  */
 fun List<WhisperConversation>.conversationWith(login: String, userId: String?): WhisperConversation? =
     userId?.let { id -> firstOrNull { it.userId == id } }
+        ?: firstOrNull { it.login.equals(login, ignoreCase = true) }
+        // Under a name they had before: their whispers keep the login they were sent under.
         ?: firstOrNull { conversation -> conversation.whispers.any { it.login.equals(login, ignoreCase = true) } }

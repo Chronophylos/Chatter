@@ -140,6 +140,7 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
             pictureUrl = SamplePictures["mila"],
             imageLoader = sampleImageLoader(),
             messages = if (empty) emptyList() else conversationsOf(sampleWhispers(now)).conversationWith("mila", null)?.whispers.orEmpty(),
+            unsent = emptyList(),
             drawn = emptyMap(),
             style = rememberChatStyle(Settings(), emptyMap()),
             snackbar = remember { SnackbarHostState() },
@@ -148,6 +149,8 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
             onBack = {},
             onOpenUser = {},
             onDelete = {},
+            onRetry = {},
+            onDeleteUnsent = {},
         ) { background ->
             InputBar(
                 value = TextFieldValue(""),

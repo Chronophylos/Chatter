@@ -428,6 +428,8 @@ fun MessageText(
     val text = remember(built, lineSpacing, emoteEm) { built.bodyText(lineSpacing, emoteEm) }
     val textLayout = remember { TextLayoutHolder() }
     val currentOnLinkTap by rememberUpdatedState(onLinkTap)
+    // Only text with a link listens for taps; most has none.
+    val hasLinks = plainLinks && remember(text) { text.hasStringAnnotations(URL_TAG, 0, text.length) }
     Text(
         text = text,
         inlineContent = inlineContent,
@@ -437,7 +439,7 @@ fun MessageText(
             textLayout.result = it
             onTextLayout?.invoke(it)
         },
-        modifier = if (!plainLinks) modifier else modifier.openLinksOnTap(text, textLayout) { currentOnLinkTap?.invoke(it) },
+        modifier = if (!hasLinks) modifier else modifier.openLinksOnTap(text, textLayout) { currentOnLinkTap?.invoke(it) },
     )
 }
 

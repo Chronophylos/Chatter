@@ -523,14 +523,21 @@ class ChatRepository(
         }
     }
 
-    /** The text of each of [whispers] by its id, drawn with emotes; see [MessageBuilder.whisperSegments]. */
-    suspend fun drawWhispers(whispers: List<InboxWhisper>): Map<String, List<Segment>> = withContext(worker) {
-        whispers.associate { whisper ->
-            // As in drawSaved: up to 500 rows, and the chat takes its turn between them.
-            yield()
-            whisper.id to builder.whisperSegments(whisper.text, whisper.emotes, whisper.outgoing)
+    /**
+     * The text of each of [whispers] by its id, drawn with emotes; see [MessageBuilder.whisperSegments].
+     * One in [drawnBefore] drawn from the same text and emotes is kept, so a new whisper draws only
+     * itself and the bubbles on screen keep their segments.
+     */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>, drawnBefore: Map<String, DrawnWhisper>): Map<String, DrawnWhisper> =
+        withContext(worker) {
+            whispers.associate { whisper ->
+                whisper.id to (drawnBefore[whisper.id]?.takeIf { it.isOf(whisper) } ?: run {
+                    // As in drawSaved: up to a thousand rows, and the chat takes its turn between them.
+                    yield()
+                    DrawnWhisper(whisper.text, whisper.emotes, whisper.outgoing, builder.whisperSegments(whisper.text, whisper.emotes, whisper.outgoing))
+                })
+            }
         }
-    }
 
     /** The newest messages in memory across all channels, oldest first, for trying a rule on. */
     suspend fun newestMessages(limit: Int): List<ChatItem> = buffers.newest(limit)

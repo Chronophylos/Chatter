@@ -1545,6 +1545,10 @@
     <string name="whisper_delete_title">Delete the conversation with %1$s?</string>
     <string name="whisper_select">Select</string>
     <string name="whisper_unselect">Deselect</string>
+    <string name="whisper_sending">Sending</string>
+    <string name="whisper_not_sent">Not sent</string>
+    <string name="whisper_try_again">Try again</string>
+    <string name="whisper_unsent_delete">Delete</string>
     <string name="action_whisper">Whisper</string>
     <string name="action_open_on_twitch">Open on Twitch</string>
     <string name="action_open_channel">Open channel</string>

@@ -11,11 +11,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
@@ -59,9 +57,8 @@ internal fun WhisperInput(
     val snippets by vm.snippets.collectAsStateWithLifecycle()
     val savedMessages by vm.savedMessages.collectAsStateWithLifecycle()
     val currentWhispers by rememberUpdatedState(whispers)
-    // Held from the tap until Twitch answers, so a second tap cannot send it twice.
-    var sending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val notConnected = stringResource(R.string.error_not_connected)
     val draft = vm.whisperDraft
     InputBar(
         value = draft.text,
@@ -80,19 +77,10 @@ internal fun WhisperInput(
             )
         },
         onSend = {
-            if (!sending) {
-                sending = true
-                scope.launch {
-                    val refused = try {
-                        vm.sendWhisper(login, userId)
-                    } finally {
-                        sending = false
-                    }
-                    refused?.let { snackbar.showPill(it, PillTone.Error) }
-                }
-            }
+            if (!vm.sendWhisper(login, userId)) scope.launch { snackbar.showPill(notConnected, PillTone.Error) }
         },
-        recentlySent = { currentWhispers.filter { it.outgoing }.map { it.text }.distinct().take(RECENTLY_SENT) },
+        // Lazily: the newest few are found long before the end of a conversation.
+        recentlySent = { currentWhispers.asSequence().filter { it.outgoing }.map { it.text }.distinct().take(RECENTLY_SENT).toList() },
         onReuseSent = vm::reuseInWhisper,
         modifier = Modifier
             .fillMaxWidth()
@@ -105,7 +93,7 @@ internal fun WhisperInput(
         saved = remember(snippets, savedMessages) {
             SavedTexts(snippets, savedMessages, onEdit = { vm.closeWhisper(); vm.openSaved() })
         },
-        maxLength = SendLimits.whisperMaxLength(whispers),
+        maxLength = remember(whispers) { SendLimits.whisperMaxLength(whispers) },
         hint = stringResource(R.string.whisper_reply_title, name),
     )
 }

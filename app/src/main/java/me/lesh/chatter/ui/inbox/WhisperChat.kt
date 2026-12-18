@@ -42,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -71,7 +72,9 @@ import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import me.lesh.chatter.R
 import me.lesh.chatter.chat.InboxWhisper
+import me.lesh.chatter.chat.OutgoingWhisper
 import me.lesh.chatter.chat.Segment
+import me.lesh.chatter.chat.DrawnWhisper
 import me.lesh.chatter.ui.chat.ChatStyle
 import me.lesh.chatter.ui.chat.MessageText
 import me.lesh.chatter.ui.FormSheet
@@ -97,6 +100,9 @@ data class WhisperTarget(val login: String, val userId: String?, val displayName
  *
  * Holding a whisper selects it, as in a messaging app: the bar on top then holds what can be done
  * with the selection, and a tap adds or removes more whispers until back or the cross ends it.
+ *
+ * A whisper in [unsent] is one Twitch has not accepted yet: it shows as being sent, or with the
+ * reason Twitch refused it and [onRetry] and [onDeleteUnsent] under it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,10 +113,11 @@ internal fun WhisperChat(
     nameColor: Color,
     pictureUrl: String?,
     imageLoader: ImageLoader,
-    /** Newest first. */
+    /** Newest first, those being sent included. */
     messages: List<InboxWhisper>,
+    unsent: List<OutgoingWhisper>,
     /** The text of [messages] with its emotes, by id; one not drawn yet shows as plain text. */
-    drawn: Map<String, List<Segment>>,
+    drawn: Map<String, DrawnWhisper>,
     style: ChatStyle,
     snackbar: SnackbarHostState,
     jumpTo: String?,
@@ -118,12 +125,15 @@ internal fun WhisperChat(
     onBack: () -> Unit,
     onOpenUser: () -> Unit,
     onDelete: () -> Unit,
+    onRetry: (id: String) -> Unit,
+    onDeleteUnsent: (id: String) -> Unit,
     input: @Composable (background: Color) -> Unit,
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     // A whisper deleted meanwhile drops out, and the selection ends with the last one.
-    val selected = messages.filter { it.id in selectedIds }
+    val selectedSet = remember(selectedIds) { selectedIds.toHashSet() }
+    val selected = remember(messages, selectedSet) { if (selectedSet.isEmpty()) emptyList() else messages.filter { it.id in selectedSet } }
     val clearSelection = { selectedIds = emptyList() }
     if (selected.isNotEmpty()) {
         NavigationBackHandler(
@@ -200,8 +210,10 @@ internal fun WhisperChat(
             }
         } else {
             Bubbles(
-                messages, drawn, style, imageLoader, jumpTo, onJumped,
-                selectedIds = selectedIds,
+                messages, unsent, drawn, style, imageLoader, jumpTo, onJumped,
+                onRetry = onRetry,
+                onDeleteUnsent = onDeleteUnsent,
+                selectedIds = selectedSet,
                 onSelect = { id -> selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id },
                 modifier = Modifier.padding(padding),
             )
@@ -257,12 +269,15 @@ internal fun whispersToCopy(whispers: List<InboxWhisper>, nameOf: (InboxWhisper)
 @Composable
 private fun Bubbles(
     messages: List<InboxWhisper>,
-    drawn: Map<String, List<Segment>>,
+    unsent: List<OutgoingWhisper>,
+    drawn: Map<String, DrawnWhisper>,
     style: ChatStyle,
     imageLoader: ImageLoader,
     jumpTo: String?,
     onJumped: () -> Unit,
-    selectedIds: List<String>,
+    onRetry: (id: String) -> Unit,
+    onDeleteUnsent: (id: String) -> Unit,
+    selectedIds: Set<String>,
     onSelect: (id: String) -> Unit,
     modifier: Modifier,
 ) {
@@ -289,6 +304,7 @@ private fun Bubbles(
             flashing = null
         }
     }
+    val unsentById = remember(unsent) { unsent.associateBy { it.id } }
     val flashColor = style.mentionBackground.copy(alpha = FLASH_ALPHA)
     val selectionColor = MaterialTheme.colorScheme.primary.copy(alpha = SELECTION_ALPHA)
     val selecting = selectedIds.isNotEmpty()
@@ -297,10 +313,16 @@ private fun Bubbles(
     val unselectLabel = stringResource(R.string.whisper_unselect)
     val zone = remember { ZoneId.systemDefault() }
     val today = LocalDate.now(zone)
-    fun dayOf(w: InboxWhisper) = Instant.ofEpochMilli(w.timestamp).atZone(zone).toLocalDate()
-    fun joined(older: InboxWhisper?, newer: InboxWhisper?) = older != null && newer != null &&
-        older.outgoing == newer.outgoing && dayOf(older) == dayOf(newer) &&
-        newer.timestamp - older.timestamp < GROUP_GAP_MS
+    // Once per list, not several times for each row on every frame of a scroll.
+    val days = remember(messages, zone) { messages.map { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() } }
+    val context = LocalContext.current
+    val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
+    /** Whether the whispers at [older] and [newer] form one group. */
+    fun joined(older: Int, newer: Int): Boolean {
+        val o = messages.getOrNull(older) ?: return false
+        val n = messages.getOrNull(newer) ?: return false
+        return o.outgoing == n.outgoing && days[older] == days[newer] && n.timestamp - o.timestamp < GROUP_GAP_MS
+    }
 
     LazyColumn(
         state = list,
@@ -309,17 +331,15 @@ private fun Bubbles(
         contentPadding = PaddingValues(vertical = 12.dp),
         modifier = modifier.fillMaxSize(),
     ) {
-        itemsIndexed(messages, key = { _, w -> w.id }) { i, whisper ->
-            val newer = messages.getOrNull(i - 1)
-            val older = messages.getOrNull(i + 1)
-            val firstOfDay = older == null || dayOf(older) != dayOf(whisper)
-            val joinsOlder = joined(older, whisper)
-            val joinsNewer = joined(whisper, newer)
+        itemsIndexed(messages, key = { _, w -> w.id }, contentType = { _, _ -> "bubble" }) { i, whisper ->
+            val firstOfDay = days.getOrNull(i + 1) != days[i]
+            val joinsOlder = joined(older = i + 1, newer = i)
+            val joinsNewer = joined(older = i, newer = i - 1)
             val isSelected = whisper.id in selectedIds
             Column(Modifier.animateItem().padding(top = if (joinsOlder) 2.dp else 10.dp)) {
                 if (firstOfDay) {
                     Text(
-                        dayLabel(dayOf(whisper), today),
+                        dayLabel(days[i], today),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 12.dp),
@@ -346,10 +366,14 @@ private fun Bubbles(
                         ),
                 ) {
                     Bubble(
-                        whisper, drawn[whisper.id], style, imageLoader, joinsOlder = joinsOlder, joinsNewer = joinsNewer,
+                        whisper, drawn[whisper.id]?.segments, style, imageLoader, timeFormat, joinsOlder = joinsOlder, joinsNewer = joinsNewer,
+                        unsent = unsentById[whisper.id],
                         // While selecting, a tap on a link selects like a tap anywhere else.
                         onLinkTap = { url -> if (!selecting) uriHandler.openUri(url) },
                     )
+                }
+                unsentById[whisper.id]?.refusal?.let { refusal ->
+                    Refusal(refusal, onRetry = { onRetry(whisper.id) }, onDelete = { onDeleteUnsent(whisper.id) })
                 }
             }
         }
@@ -388,8 +412,11 @@ private fun Bubble(
     segments: List<Segment>?,
     style: ChatStyle,
     imageLoader: ImageLoader,
+    timeFormat: java.text.DateFormat,
     joinsOlder: Boolean,
     joinsNewer: Boolean,
+    /** Set while Twitch has not accepted the whisper. */
+    unsent: OutgoingWhisper?,
     onLinkTap: (url: String) -> Unit,
 ) {
     val mine = whisper.outgoing
@@ -402,8 +429,7 @@ private fun Bubble(
     } else {
         RoundedCornerShape(topStart = top, topEnd = BUBBLE_CORNER, bottomEnd = BUBBLE_CORNER, bottomStart = bottom)
     }
-    val context = LocalContext.current
-    val time = remember(whisper.timestamp) { DateFormat.getTimeFormat(context).format(Date(whisper.timestamp)) }
+    val time = remember(whisper.timestamp, timeFormat) { timeFormat.format(Date(whisper.timestamp)) }
     Column(
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         modifier = Modifier
@@ -413,7 +439,17 @@ private fun Bubble(
         Surface(color = if (mine) ownBubbleColor() else colors.surfaceContainerHighest, shape = shape) {
             val textColor = if (mine) colors.onPrimaryContainer else colors.onSurface
             val timeColor = if (mine) colors.onPrimaryContainer.copy(alpha = OWN_TIME_ALPHA) else colors.onSurfaceVariant
-            TextWithTime(time, timeColor, Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) { onTextLayout ->
+            val meta: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(time, style = MaterialTheme.typography.labelSmall, color = timeColor, maxLines = 1)
+                    when {
+                        unsent == null -> Unit
+                        unsent.sending -> StateIcon(R.drawable.ic_schedule, stringResource(R.string.whisper_sending), timeColor)
+                        else -> StateIcon(R.drawable.ic_error, stringResource(R.string.whisper_not_sent), colors.error)
+                    }
+                }
+            }
+            TextWithTime(meta, Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) { onTextLayout ->
                 if (segments == null) {
                     Text(whisper.text, style = MaterialTheme.typography.bodyLarge, color = textColor, onTextLayout = onTextLayout)
                 } else {
@@ -430,8 +466,7 @@ private fun Bubble(
  */
 @Composable
 private fun TextWithTime(
-    time: String,
-    timeColor: Color,
+    time: @Composable () -> Unit,
     modifier: Modifier,
     text: @Composable (onTextLayout: (TextLayoutResult) -> Unit) -> Unit,
 ) {
@@ -440,7 +475,7 @@ private fun TextWithTime(
     Layout(
         content = {
             text { lastLayout[0] = it }
-            Text(time, style = MaterialTheme.typography.labelSmall, color = timeColor, maxLines = 1)
+            time()
         },
         modifier = modifier,
     ) { (textMeasurable, timeMeasurable), constraints ->
@@ -457,6 +492,26 @@ private fun TextWithTime(
         layout(width, height) {
             textPlaceable.placeRelative(0, 0)
             timePlaceable.placeRelative(width - timePlaceable.width, height - timePlaceable.height)
+        }
+    }
+}
+
+@Composable
+private fun StateIcon(icon: Int, description: String, tint: Color) {
+    Icon(painterResource(icon), description, tint = tint, modifier = Modifier.padding(start = 4.dp).size(14.dp))
+}
+
+/** Under a whisper Twitch refused: why, and what can be done with it. */
+@Composable
+private fun Refusal(reason: String, onRetry: () -> Unit, onDelete: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.End,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp + BUBBLE_INSET, end = 16.dp, top = 4.dp),
+    ) {
+        Text(reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Row {
+            TextButton(onClick = onDelete) { Text(stringResource(R.string.whisper_unsent_delete)) }
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.whisper_try_again)) }
         }
     }
 }

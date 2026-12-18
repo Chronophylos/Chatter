@@ -126,6 +126,13 @@ class EmoteRepository(
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version
 
+    private val _globalVersion = MutableStateFlow(0)
+    /**
+     * Increments when the emotes outside any channel change: the global ones and the account's
+     * Twitch emotes. Whispers show only these, so a channel's change need not draw them again.
+     */
+    val globalVersion: StateFlow<Int> = _globalVersion
+
     private val _waitingForProvider = MutableStateFlow(false)
     /** True while a provider still owes emotes. */
     val waitingForProvider: StateFlow<Boolean> = _waitingForProvider
@@ -195,7 +202,7 @@ class EmoteRepository(
         if (changed) changes.changed()
         globalMissing = globalMissing - asked + loaded.failed
         updateWaiting()
-        _version.update { it + 1 }
+        globalChanged()
         loaded.failed
     }
 
@@ -204,7 +211,7 @@ class EmoteRepository(
         val kept = files?.read(EmoteListFiles.GLOBAL) ?: return
         global = kept
         changes.changed()
-        _version.update { it + 1 }
+        globalChanged()
     }
 
     /**
@@ -280,7 +287,7 @@ class EmoteRepository(
             twitchUserLoadedAt = now()
         }
         AppLog.d(TAG, "Twitch emotes the account may use: ${twitchUser.size}, subs in ${subscribedChannels.size} channel(s)")
-        _version.update { it + 1 }
+        globalChanged()
         val owners = twitchUser.values.mapNotNullTo(HashSet()) { it.ownerId }
         loadOwners(owners)
         keepTwitchUser(userId, owners, forgotten)
@@ -300,7 +307,7 @@ class EmoteRepository(
             twitchUserLoadedAt = kept.loadedAt
         }
         AppLog.d(TAG, "Twitch emotes the account may use, kept: ${twitchUser.size}")
-        _version.update { it + 1 }
+        globalChanged()
         return kept.loadedAt
     }
 
@@ -619,6 +626,12 @@ class EmoteRepository(
             subscribedChannels = emptySet()
         }
         ownerProfiles = emptyMap()
+        _globalVersion.update { it + 1 }
+    }
+
+    private fun globalChanged() {
+        _version.update { it + 1 }
+        _globalVersion.update { it + 1 }
     }
 
     /** Asks [wanted] concurrently; null for a provider that did not answer. */

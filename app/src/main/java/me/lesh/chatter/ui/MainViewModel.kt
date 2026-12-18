@@ -34,6 +34,7 @@ import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
 import me.lesh.chatter.chat.ChatterList
 import me.lesh.chatter.chat.WhisperPartner
+import me.lesh.chatter.chat.DrawnWhisper
 import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
@@ -60,7 +61,6 @@ import me.lesh.chatter.irc.awaitConnected
 import me.lesh.chatter.chat.WhisperConversation
 import me.lesh.chatter.chat.InboxWhisper
 import me.lesh.chatter.chat.KnownChatter
-import me.lesh.chatter.chat.Segment
 import me.lesh.chatter.crash.Crash
 import me.lesh.chatter.crash.DeviceInfo
 import me.lesh.chatter.emotes.Emoji
@@ -282,6 +282,8 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** Name and picture of every Shared Chat partner seen so far, by channel id. */
     val chatPartners = c.chat.sharedChats.partners
     val emoteVersion = c.emotes.version
+    /** See [me.lesh.chatter.emotes.EmoteRepository.globalVersion]. */
+    val globalEmoteVersion = c.emotes.globalVersion
     val blockedUsers = c.blocked.blocked
     val blockedLogins = c.blocked.logins
     val nicknames = c.nicknames.nicknames
@@ -1012,23 +1014,38 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** See [WhisperDraft.leave]. */
     fun leaveWhisperDraft(login: String) = whisperDraft.leave(c.auth.account?.userId, login)
 
-    /** Sends the whisper written to [login]; null once it went out, or why Twitch refused it. */
-    suspend fun sendWhisper(login: String, userId: String?): String? {
-        val account = c.auth.account?.userId
+    /** Whispers written in a conversation that Twitch has not accepted yet, or refused. */
+    val outgoingWhispers = c.whisperOutbox.whispers
+
+    /**
+     * Sends the whisper written to [login] and empties the input; it shows in the conversation
+     * while it is sent. False without an account to send it as.
+     */
+    fun sendWhisper(login: String, userId: String?): Boolean {
+        val account = c.auth.account?.userId ?: return false
         val typed = whisperDraft.text
-        val result = c.whisperSender.send(login, userId, typed.text, account)
-        if (!result.sent) return result.message
+        val text = typed.text.trim()
+        if (text.isEmpty()) return true
+        c.whisperOutbox.send(account, login, userId, text)
         whisperDraft.sent(account, login, typed)
-        return null
+        return true
     }
+
+    fun retryWhisper(id: String) = c.whisperOutbox.retry(id)
+
+    fun deleteUnsentWhisper(id: String) = c.whisperOutbox.delete(id)
+
+    /** The active account's user id, to tell its whispers being sent from another account's. */
+    val ownUserId: String? get() = c.auth.account?.userId
 
     /** Puts [text] into the whisper to send it again, with the cursor at its end. */
     fun reuseInWhisper(text: String) {
         autocomplete.onWhisperTextChange(TextFieldValue(text, TextRange(text.length)))
     }
 
-    /** The text of each of [whispers] by its id, drawn with emotes. */
-    suspend fun drawWhispers(whispers: List<InboxWhisper>): Map<String, List<Segment>> = c.chat.drawWhispers(whispers)
+    /** See [me.lesh.chatter.chat.ChatRepository.drawWhispers]. */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>, drawnBefore: Map<String, DrawnWhisper>): Map<String, DrawnWhisper> =
+        c.chat.drawWhispers(whispers, drawnBefore)
 
     fun markConversationRead(conversation: WhisperConversation) {
         viewModelScope.launch { c.whisperInbox.markConversationRead(conversation) }

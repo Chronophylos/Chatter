@@ -1526,6 +1526,10 @@
     <string name="whisper_delete_title">Unterhaltung mit %1$s löschen?</string>
     <string name="whisper_select">Auswählen</string>
     <string name="whisper_unselect">Auswahl aufheben</string>
+    <string name="whisper_sending">Wird gesendet</string>
+    <string name="whisper_not_sent">Nicht gesendet</string>
+    <string name="whisper_try_again">Erneut versuchen</string>
+    <string name="whisper_unsent_delete">Löschen</string>
     <string name="action_whisper">Flüstern</string>
     <string name="action_open_on_twitch">Auf Twitch öffnen</string>
     <string name="action_open_channel">Kanal öffnen</string>

@@ -1,0 +1,1 @@
+minor: Show a whisper in its conversation while it is sent, and try again or delete one Twitch refused

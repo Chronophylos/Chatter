@@ -9,12 +9,16 @@ import androidx.compose.ui.tooling.preview.Preview
 import coil3.ImageLoader
 import com.android.tools.screenshot.PreviewTest
 import me.lesh.chatter.chat.InboxWhisper
+import me.lesh.chatter.chat.OutgoingWhisper
 import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.ThemeMode
 import me.lesh.chatter.ui.chat.rememberChatStyle
 import me.lesh.chatter.ui.theme.ChatterTheme
 
-/* One whisper conversation: bubbles from both sides, each with its time inside, short and long. */
+/*
+ * One whisper conversation: bubbles from both sides, each with its time inside, short and long, and
+ * whispers of the user's that Twitch has not accepted yet.
+ */
 
 private const val MINUTE = 60_000L
 
@@ -31,8 +35,14 @@ private val CONVERSATION = listOf(
     InboxWhisper("c1", "mila", displayName = "Mila", text = "hey", timestamp = NOW - 31 * MINUTE),
 )
 
+/** Twitch refused the first and is still to answer about the second. */
+private val UNSENT = listOf(
+    OutgoingWhisper("u1", "me", "mila", null, "Did you get my invite?", NOW, refusal = "Twitch refused the whisper: The recipient's settings prevent this sender from whispering them. Whispers need a verified phone number on your Twitch account"),
+    OutgoingWhisper("u2", "me", "mila", null, "Hello?", NOW),
+)
+
 @Composable
-private fun Conversation(dark: Boolean) {
+private fun Conversation(dark: Boolean, unsent: List<OutgoingWhisper> = emptyList()) {
     ChatterTheme(themeMode = if (dark) ThemeMode.Dark else ThemeMode.Light, dynamicColor = false) {
         val context = LocalContext.current
         WhisperChat(
@@ -41,7 +51,8 @@ private fun Conversation(dark: Boolean) {
             nameColor = Color(0xFFFF69B4),
             pictureUrl = null,
             imageLoader = remember { ImageLoader(context) },
-            messages = CONVERSATION,
+            messages = unsent.reversed().map { it.asInboxWhisper() } + CONVERSATION,
+            unsent = unsent,
             drawn = emptyMap(),
             style = rememberChatStyle(Settings(), emptyMap()),
             snackbar = remember { SnackbarHostState() },
@@ -50,6 +61,8 @@ private fun Conversation(dark: Boolean) {
             onBack = {},
             onOpenUser = {},
             onDelete = {},
+            onRetry = {},
+            onDeleteUnsent = {},
             input = {},
         )
     }
@@ -60,3 +73,9 @@ private fun Conversation(dark: Boolean) {
 
 @PreviewTest @Preview(widthDp = 411, heightDp = 640)
 @Composable fun WhisperChatDark() = Conversation(dark = true)
+
+@PreviewTest @Preview(widthDp = 411, heightDp = 640)
+@Composable fun WhisperChatUnsent() = Conversation(dark = false, unsent = UNSENT)
+
+@PreviewTest @Preview(widthDp = 360, heightDp = 640, locale = "de")
+@Composable fun WhisperChatUnsentGerman() = Conversation(dark = true, unsent = UNSENT)

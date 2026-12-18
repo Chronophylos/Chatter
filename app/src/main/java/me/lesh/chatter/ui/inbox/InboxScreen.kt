@@ -30,6 +30,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import me.lesh.chatter.chat.excerptAround
 import me.lesh.chatter.chat.searchWhispers
+import me.lesh.chatter.chat.WhisperSearchResult
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.LineBreak
@@ -102,7 +103,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -135,7 +138,7 @@ import me.lesh.chatter.util.INBOX_TAB_SAVED
 import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.SavedMessages
-import me.lesh.chatter.chat.Segment
+import me.lesh.chatter.chat.DrawnWhisper
 import me.lesh.chatter.ui.chat.NicknameSheet
 import me.lesh.chatter.ui.chat.NoteSheet
 import me.lesh.chatter.ui.chat.PersonCardSheet
@@ -143,7 +146,10 @@ import me.lesh.chatter.ui.chat.rememberChatStyle
 import android.content.ClipData
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.toClipEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Mentions, whispers and what the user saved, in three tabs. Unlike the chat buffers this keeps
@@ -167,12 +173,14 @@ fun InboxScreen(
     val nicknames by vm.nicknames.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val target by vm.whisperTarget.collectAsStateWithLifecycle()
+    val outbox by vm.outgoingWhispers.collectAsStateWithLifecycle()
     val pictures by vm.userPictures.collectAsStateWithLifecycle()
     val snippets by vm.snippets.collectAsStateWithLifecycle()
     val savedMessages by vm.savedMessages.collectAsStateWithLifecycle()
     val channels by vm.channels.collectAsStateWithLifecycle()
     val hiddenEmotes by vm.hiddenEmotes.collectAsStateWithLifecycle()
     val emoteVersion by vm.emoteVersion.collectAsStateWithLifecycle()
+    val globalEmoteVersion by vm.globalEmoteVersion.collectAsStateWithLifecycle()
     val blockedLogins by vm.blockedLogins.collectAsStateWithLifecycle()
     val notes by vm.notes.collectAsStateWithLifecycle()
     val powerSave by vm.powerSaveMode.collectAsStateWithLifecycle()
@@ -285,7 +293,7 @@ fun InboxScreen(
             )
             is InboxPage.Chat -> {
                 val with = shown.target
-                val conversation = conversations.conversationWith(with.login, with.userId)
+                val conversation = remember(conversations, with) { conversations.conversationWith(with.login, with.userId) }
                 val login = conversation?.login ?: with.login
                 val partner = WhisperPartner(login, conversation?.userId ?: with.userId)
                 // The conversation leaving after another one opened must not clear that one.
@@ -297,11 +305,28 @@ fun InboxScreen(
                 LaunchedEffect(login) { vm.requestPictures(listOf(login)) }
                 val jump by vm.requestedWhisper.collectAsStateWithLifecycle()
                 // Read as they arrive while the conversation is open.
-                LaunchedEffect(conversation?.latest?.id) { conversation?.let(vm::markConversationRead) }
+                LaunchedEffect(conversation?.latest?.id) { conversation?.takeIf { it.unread > 0 }?.let(vm::markConversationRead) }
                 val whispers = conversation?.whispers.orEmpty()
-                // Again once emotes arrive, as on the Saved tab.
-                var drawn by remember { mutableStateOf(emptyMap<String, List<Segment>>()) }
-                LaunchedEffect(whispers, emoteVersion) { drawn = vm.drawWhispers(whispers) }
+                // One Twitch accepted is the inbox's from then on, under the same id.
+                val unsent = remember(outbox, whispers, partner) {
+                    if (outbox.isEmpty()) emptyList()
+                    else {
+                        val kept = whispers.mapTo(HashSet()) { it.id }
+                        outbox.filter { it.owner == vm.ownUserId && it.isTo(partner) && it.id !in kept }
+                    }
+                }
+                val shown = remember(unsent, whispers) {
+                    if (unsent.isEmpty()) whispers
+                    else (unsent.map { it.asInboxWhisper() } + whispers).sortedByDescending { it.timestamp }
+                }
+                // What is new or changed is drawn, and all again once the emotes a whisper can show
+                // change. A channel's emotes are not among them.
+                var drawn by remember { mutableStateOf(emptyMap<String, DrawnWhisper>()) }
+                var drawnWith by remember { mutableIntStateOf(-1) }
+                LaunchedEffect(shown, globalEmoteVersion) {
+                    drawn = vm.drawWhispers(shown, drawnBefore = if (drawnWith == globalEmoteVersion) drawn else emptyMap())
+                    drawnWith = globalEmoteVersion
+                }
                 val displayName = conversation?.displayName ?: with.displayName
                 val name = nameOf(login, displayName)
                 var cardOpen by rememberSaveable(login) { mutableStateOf(false) }
@@ -313,7 +338,8 @@ fun InboxScreen(
                     nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
                     pictureUrl = pictures[login],
                     imageLoader = savedLoader,
-                    messages = whispers,
+                    messages = shown,
+                    unsent = unsent,
                     drawn = drawn,
                     style = style,
                     snackbar = snackbar,
@@ -325,6 +351,8 @@ fun InboxScreen(
                         conversation?.let(vm::clearConversation)
                         vm.closeWhisper()
                     },
+                    onRetry = vm::retryWhisper,
+                    onDeleteUnsent = vm::deleteUnsentWhisper,
                 ) { background ->
                     WhisperInput(
                         vm, login, conversation?.userId ?: with.userId, name, whispers, savedLoader, background, snackbar,
@@ -770,7 +798,13 @@ private fun WhisperSearchResults(
     conversationRow: @Composable (WhisperConversation) -> Unit,
     onOpenWhisper: (WhisperConversation, InboxWhisper) -> Unit,
 ) {
-    val result = remember(conversations, query, nicknames) { searchWhispers(conversations, query, nicknames) }
+    // Off the main thread, after a pause in typing: one letter is found in thousands of whispers.
+    // The query comes along, so the rows mark what was searched for while the next search waits.
+    val search by produceState<Pair<String, WhisperSearchResult>?>(null, conversations, query, nicknames) {
+        if (value != null) delay(SEARCH_DELAY_MS)
+        value = query to withContext(Dispatchers.Default) { searchWhispers(conversations, query, nicknames) }
+    }
+    val (searched, result) = search ?: return
     if (result.isEmpty) {
         Text(
             stringResource(R.string.inbox_search_none),
@@ -799,9 +833,9 @@ private fun WhisperSearchResults(
                 InboxRow(
                     name = name,
                     place = null,
-                    text = remember(whisper.id, query, you, match) {
-                        val excerpt = excerptAround(whisper.text, query)
-                        withSender(whisper, you, highlightAll(excerpt, query.trim(), match))
+                    text = remember(whisper.id, searched, you, match) {
+                        val excerpt = excerptAround(whisper.text, searched)
+                        withSender(whisper, you, highlightAll(excerpt, searched.trim(), match))
                     },
                     timestamp = whisper.timestamp,
                     time = shortWhen(whisper.timestamp),
@@ -827,6 +861,9 @@ private fun SectionHeading(text: String) {
             .semantics { heading() },
     )
 }
+
+/** Long enough for a pause in typing; a search of thousands of whispers takes a few milliseconds. */
+private const val SEARCH_DELAY_MS = 150L
 
 /** [text] with every place it contains [query] in [style], case ignored. */
 internal fun highlightAll(text: String, query: String, style: SpanStyle): AnnotatedString {
@@ -897,10 +934,10 @@ internal fun shortWhen(timestamp: Long): String {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val zone = remember { ZoneId.systemDefault() }
-    val day = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
     val today = LocalDate.now(zone)
     val yesterday = stringResource(R.string.inbox_yesterday)
     return remember(timestamp, today, locale, yesterday) {
+        val day = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
         val skeleton = when {
             day == today -> return@remember DateFormat.getTimeFormat(context).format(Date(timestamp))
             day == today.minusDays(1) -> return@remember yesterday
@@ -1059,7 +1096,7 @@ private fun InboxRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val clock = remember(timestamp) { DateFormat.getTimeFormat(context).format(Date(timestamp)) }
+    val clock = time ?: remember(timestamp) { DateFormat.getTimeFormat(context).format(Date(timestamp)) }
     val unreadTint = when {
         colors.isPureBlack -> UNREAD_TINT_BLACK
         isAppInDarkTheme() -> UNREAD_TINT_DARK
@@ -1087,7 +1124,7 @@ private fun InboxRow(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    time ?: clock,
+                    clock,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp),
