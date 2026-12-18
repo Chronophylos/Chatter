@@ -38,8 +38,9 @@ data class EventSubSubscription(val type: String, val version: String, val condi
  * subscribe to, and every new session subscribes again; a `session_reconnect` keeps them.
  *
  * Keepalives come every [KEEPALIVE_SECONDS] when nothing else does, like the IRC server's PING, so
- * the phone is not woken more often than the chat already wakes it. A silent network change leaves
- * a dead socket, so a watchdog reconnects once a keepalive is overdue.
+ * the phone is not woken more often than the chat already wakes it. A socket stays on the network
+ * it was opened on, so a switch to another one starts the session over; a watchdog reconnects once
+ * a keepalive is overdue, for the changes Android does not report.
  */
 class EventSubClient(
     private val http: OkHttpClient,
@@ -65,6 +66,14 @@ class EventSubClient(
     private val refused = HashSet<EventSubSubscription>()
     private val seenMessages = LinkedHashSet<String>()
     private var networkUp = true
+    /** Android's handle of the default network, null while there is none or it is not known. */
+    private var network: Long? = null
+    /** The network [socket] was opened on, or a retry after it failed; null if it was not known then. */
+    private var socketNetwork: Long? = null
+    private var movingToNetwork: Long? = null
+    /** When the last switch of networks started the session over. */
+    private var lastSwitchAt: Long? = null
+    private var switchJob: Job? = null
     /** Twitch closed an unused socket; nothing is tried until the subscriptions change. */
     private var idle = false
     private var attempt = 0
@@ -117,24 +126,63 @@ class EventSubClient(
         api = owner?.let(apiFor)
     }
 
-    /** Losing the network stops retries; when it is back the session starts over. */
-    fun setNetwork(up: Boolean) = synchronized(lock) {
+    /**
+     * The default network, by Android's handle, or null when there is none. Losing it stops
+     * retries; when it is back, or another one takes over, the session starts over.
+     *
+     * Android can report the new network before the old one is lost, or not report the loss at
+     * all, so a switch from Wi-Fi to mobile data is told apart by the handle alone.
+     */
+    fun setNetwork(network: Long?) = synchronized(lock) {
+        val up = network != null
         val cameBack = up && !networkUp
         networkUp = up
-        if (!up) {
-            closeSockets()
-        } else if (cameBack && owner != null && wanted.isNotEmpty()) {
-            closeSockets()
-            attempt = 0
-            idle = false
-            open(URL)
+        this.network = network
+        if (socketNetwork == null) socketNetwork = network
+        when {
+            !up -> closeSockets()
+            cameBack -> if (owner != null && wanted.isNotEmpty()) startOver()
+            onOtherNetwork() -> switchNetworks()
         }
+    }
+
+    /** Whether the socket, or the retry waiting to open one after a failure, belongs to another network. */
+    private fun onOtherNetwork() = (socket != null || reconnectJob?.isActive == true) && network != socketNetwork
+
+    /**
+     * Starts the session over on the network that took over. Every new session subscribes again,
+     * one Helix request each, so a network that flaps waits [SWITCH_GAP_MS] between rounds.
+     */
+    private fun switchNetworks() {
+        if (switchJob?.isActive == true) return
+        val waitMs = lastSwitchAt?.let { it + SWITCH_GAP_MS - clock() } ?: 0L
+        if (waitMs <= 0) return startOverOnSwitch()
+        AppLog.i(TAG, "Network switched, starting over in ${(waitMs + 999) / 1000} s")
+        switchJob = scope.launch {
+            delay(waitMs)
+            // isActive again under the lock: closeSockets may have cancelled this job while it waited for it.
+            synchronized(lock) { if (isActive && onOtherNetwork()) startOverOnSwitch() }
+        }
+    }
+
+    private fun startOverOnSwitch() {
+        AppLog.i(TAG, "Network switched, starting over")
+        lastSwitchAt = clock()
+        startOver()
+    }
+
+    private fun startOver() {
+        closeSockets()
+        attempt = 0
+        idle = false
+        open(URL)
     }
 
     private fun closeSockets() {
         if (socket != null) AppLog.i(TAG, "Closing")
         reconnectJob?.cancel()
         watchdogJob?.cancel()
+        switchJob?.cancel()
         stopSyncLoop()
         socket?.close(NORMAL_CLOSE, null)
         movingTo?.close(NORMAL_CLOSE, null)
@@ -152,6 +200,7 @@ class EventSubClient(
         silenceLimitMs = WELCOME_TIMEOUT_MS
         val ws = http.newWebSocket(Request.Builder().url(url).build(), Listener())
         socket = ws
+        socketNetwork = network
         startWatchdog(ws)
     }
 
@@ -348,6 +397,7 @@ class EventSubClient(
                     is EventSubFrame.Reconnect -> if (webSocket === socket && movingTo == null) {
                         AppLog.i(TAG, "Twitch moves the session")
                         movingTo = http.newWebSocket(Request.Builder().url(frame.url).build(), this)
+                        movingToNetwork = network
                     }
                     is EventSubFrame.Revocation -> active.entries.firstOrNull { it.value == frame.subscriptionId }?.let {
                         AppLog.i(TAG, "Twitch ended ${it.key.type}")
@@ -366,11 +416,14 @@ class EventSubClient(
                 // The subscriptions came along; the old socket can go.
                 socket?.close(NORMAL_CLOSE, null)
                 socket = webSocket
+                socketNetwork = movingToNetwork
                 movingTo = null
                 AppLog.i(TAG, "Moved, keeping ${active.size} subscriptions")
                 attempt = 0
                 sessionId = frame.sessionId
                 syncRequests?.trySend(Unit)
+                // The network switched while the new socket was opened on the old one.
+                if (onOtherNetwork()) switchNetworks()
             } else {
                 active.clear()
                 AppLog.i(TAG, "Connected, keepalive every ${frame.keepaliveSeconds ?: KEEPALIVE_SECONDS} s, subscribing to ${wanted.size}")
@@ -425,6 +478,8 @@ class EventSubClient(
         const val MAX_BACKOFF_MS = 60_000L
         const val FIRST_RETRY_MS = 30_000L
         const val MAX_RETRY_MS = 30 * 60_000L
+        /** Also how long Android keeps the previous network after a switch, so a waiting socket still delivers. */
+        const val SWITCH_GAP_MS = 30_000L
 
         /** Twitch's limit per socket. */
         const val MAX_SUBSCRIPTIONS = 300
