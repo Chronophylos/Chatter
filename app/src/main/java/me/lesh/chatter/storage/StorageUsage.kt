@@ -31,17 +31,19 @@ data class StorageReport(
     val savedMessages: Long,
     /** Every account's whispers; part of [saved]. */
     val whispers: Long,
+    /** The previews and links of the recent uploads; part of [saved]. */
+    val recentUploads: Long,
     val app: Long?,
 ) {
     /** [saved] without the parts listed on their own, so nothing is counted twice. */
-    val otherSaved: Long? get() = saved?.let { (it - logs - savedMessages - whispers).coerceAtLeast(0) }
+    val otherSaved: Long? get() = saved?.let { (it - logs - savedMessages - whispers - recentUploads).coerceAtLeast(0) }
 
     /** Null where a part is unknown, as a sum without it would be too small. */
     val total: Long?
         get() {
             val other = otherSaved ?: return null
             val app = app ?: return null
-            return images + emoteLists + botCommands + sevenTvNames + other + logs + savedMessages + whispers + app
+            return images + emoteLists + botCommands + sevenTvNames + other + logs + savedMessages + whispers + recentUploads + app
         }
 }
 
@@ -58,6 +60,7 @@ class StorageUsage(
     private val botCommands: BotCommands,
     private val badges: BadgeRepository,
     private val whispers: () -> Long,
+    private val recentUploads: () -> Long,
     /** Has 7TV tell again who wears what, which it does once per connection. */
     private val clearSevenTv: () -> Unit,
 ) {
@@ -79,6 +82,7 @@ class StorageUsage(
             logs = LOG_DIRS.sumOf { name -> context.filesDir.resolve(name).walk().filter { it.isFile }.sumOf { it.length() } },
             savedMessages = context.filesDir.resolve("datastore/${SavedMessages.STORE_NAME}.preferences_pb").length(),
             whispers = runCatching { whispers() }.getOrDefault(0L),
+            recentUploads = runCatching { recentUploads() }.getOrDefault(0L),
             app = stats?.appBytes,
         )
     }

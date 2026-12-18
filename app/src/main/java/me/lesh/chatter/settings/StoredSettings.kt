@@ -15,6 +15,7 @@ import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.ui.theme.NameColorPalette
 import me.lesh.chatter.upload.PresetUploader
+import me.lesh.chatter.upload.UploadHistory
 
 /**
  * How [Settings] are kept in the DataStore: one key each, read back with the older keys some of
@@ -67,6 +68,7 @@ internal object StoredSettings {
         imageHosts = hosts(p[IMAGE_HOSTS]),
         uploader = p[UPLOADER]?.let(PresetUploader::currentId) ?: PresetUploader.Nuuls.id,
         removePictureInfo = p[REMOVE_PICTURE_INFO] ?: true,
+        recentUploadsKept = p[RECENT_UPLOADS_KEPT]?.takeIf { it in UploadHistory.KEEP_OPTIONS } ?: UploadHistory.DEFAULT_KEEP,
         showGifs = p[SHOW_GIFS] ?: true,
         postSites = postSites(p[POST_SITES]),
         blurNsfwPosts = p[BLUR_NSFW_POSTS] ?: true,
@@ -149,6 +151,7 @@ internal object StoredSettings {
         p[IMAGE_HOSTS] = s.imageHosts.joinToString(",")
         p[UPLOADER] = s.uploader
         p[REMOVE_PICTURE_INFO] = s.removePictureInfo
+        p[RECENT_UPLOADS_KEPT] = s.recentUploadsKept
         p[SHOW_GIFS] = s.showGifs
         p[POST_SITES] = s.postSites.joinToString(",") { it.name }
         p[BLUR_NSFW_POSTS] = s.blurNsfwPosts
@@ -306,6 +309,7 @@ internal object StoredSettings {
     val IMAGE_HOSTS = stringPreferencesKey("image_hosts")
     val UPLOADER = stringPreferencesKey("uploader")
     val REMOVE_PICTURE_INFO = booleanPreferencesKey("remove_picture_info")
+    val RECENT_UPLOADS_KEPT = intPreferencesKey("recent_uploads_kept")
     val CAROUSEL_CHANNELS = booleanPreferencesKey("carousel_channels")
     val HAPTICS = booleanPreferencesKey("haptics")
     val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")

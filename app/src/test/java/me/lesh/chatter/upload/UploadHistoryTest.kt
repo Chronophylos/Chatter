@@ -60,9 +60,10 @@ class UploadHistoryTest {
     )
     private val toCatbox = UploadedPicture("https://files.catbox.moe/a.png", catboxDeletion)
 
-    private fun history(dir: File, scope: TestScope) = UploadHistory(
+    private fun history(dir: File, scope: TestScope, keep: Int = UploadHistory.DEFAULT_KEEP) = UploadHistory(
         dir = dir,
         scope = scope,
+        keep = { keep },
         makePreview = { _, target -> target.writeText("preview") },
         io = StandardTestDispatcher(scope.testScheduler),
         now = { clock++ },
@@ -80,15 +81,46 @@ class UploadHistoryTest {
     }
 
     @Test
-    fun theNewestComesFirstAndOnlyTenStay() = runTest {
+    fun theNewestComesFirstAndOnlyTheNumberKeptStay() = runTest {
         val dir = folder.newFolder()
-        val history = history(dir, this)
+        val history = history(dir, this, keep = 10)
         repeat(12) { history.add(picture, uploaded(it), "kappalol.com") }
 
         val links = history.uploads.value.map { it.link }
         assertEquals((11 downTo 2).map { "https://kappalol.com/$it" }, links)
         // Only the ten kept have a preview left.
         assertEquals(10, dir.listFiles { f -> f.name.endsWith(".jpg") }!!.size)
+    }
+
+    @Test
+    fun fiftyStayUnlessToldOtherwise() = runTest {
+        val dir = folder.newFolder()
+        val history = UploadHistory(dir, this, makePreview = { _, target -> target.writeText("preview") }, io = StandardTestDispatcher(testScheduler))
+        repeat(52) { history.add(picture, uploaded(it), "kappalol.com") }
+        assertEquals(50, history.uploads.value.size)
+    }
+
+    @Test
+    fun keepingFewerForgetsTheOldestAndTheirPreviews() = runTest {
+        val dir = folder.newFolder()
+        val history = history(dir, this, keep = 100)
+        repeat(60) { history.add(picture, uploaded(it), "kappalol.com") }
+
+        history.keepAtMost(10)
+        assertEquals((59 downTo 50).map { "https://kappalol.com/$it" }, history.uploads.value.map { it.link })
+        assertEquals(10, dir.listFiles { f -> f.name.endsWith(".jpg") }!!.size)
+        val again = history(dir, this)
+        testScheduler.advanceUntilIdle()
+        assertEquals(10, again.uploads.value.size)
+    }
+
+    @Test
+    fun sizeCountsTheListAndPreviewsOnly() = runTest {
+        val dir = folder.newFolder()
+        File(dir, "uploaders.json").writeText("not part of the history")
+        val history = history(dir, this)
+        history.add(picture, uploaded(1), "kappalol.com")
+        assertEquals(file(dir).length() + "preview".length, history.size())
     }
 
     @Test

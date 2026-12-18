@@ -116,6 +116,7 @@ import me.lesh.chatter.ui.settings.MentionChannelsPage
 import me.lesh.chatter.ui.settings.LogScreen
 import me.lesh.chatter.ui.settings.LocalSettingsTarget
 import me.lesh.chatter.ui.settings.ImageUploaderPage
+import me.lesh.chatter.ui.settings.RecentUploadsKeptAction
 import me.lesh.chatter.ui.settings.RecentUploadsPage
 import me.lesh.chatter.ui.settings.MediaPage
 import me.lesh.chatter.ui.settings.MessagesPage
@@ -486,7 +487,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     searching = true
                 }
             }) else null,
-            actions = { AccountAction(auth, vm.imageLoader) { page = SettingsPage.Account } },
+            actions = {
+                when {
+                    home -> AccountAction(auth, vm.imageLoader) { page = SettingsPage.Account }
+                    currentSub == SettingsSubPage.RecentUploads -> RecentUploadsKeptAction(settings, vm)
+                }
+            },
             snackbar = snackbar,
             enterInOrder = opening[0] && home,
         ) {
@@ -638,6 +644,7 @@ internal fun SettingsPageScaffold(
                 LargeTopAppBar(
                     title = { Text(stringResource(title)) },
                     navigationIcon = back,
+                    actions = { actions() },
                     scrollBehavior = scrollBehavior,
                 )
             }

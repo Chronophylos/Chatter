@@ -249,7 +249,10 @@ class AppContainer(
         cameraDir = context.cacheDir.resolve(CAMERA_FOLDER),
         ownFiles = "${context.packageName}.files",
     )
-    val uploadHistory = UploadHistory(context.filesDir.resolve("uploads"), scope, unsaved)
+    val uploadHistory = UploadHistory(context.filesDir.resolve("uploads"), scope, unsaved, keep = {
+        // As stored: right after the start the settings still hold the default, which would cut a longer list.
+        settings.stored().recentUploadsKept
+    })
     val uploaders = UploaderStore(context.filesDir.resolve("uploads/uploaders.json"), scope, unsaved)
     val botCommands = BotCommands(
         BotApi(http), BotListFiles(context.cacheDir.resolve("bot-commands")), scope,
@@ -365,7 +368,7 @@ class AppContainer(
 
     val storage = StorageUsage(
         context, { diskCache }, http.cache,
-        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges, whisperInbox::size,
+        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges, whisperInbox::size, uploadHistory::size,
     ) {
         sevenTvEvents.startOver(badges::forgetCosmetics)
     }
