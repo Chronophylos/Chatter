@@ -412,6 +412,7 @@ fun MessageText(
     color: Color,
     modifier: Modifier = Modifier,
     onLinkTap: ((url: String) -> Unit)? = null,
+    onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val plainLinks = onLinkTap != null
     val built = remember(segments, style, plainLinks) { buildBody(segments, style, plainLinks) }
@@ -432,7 +433,10 @@ fun MessageText(
         inlineContent = inlineContent,
         color = color,
         style = textStyle.copy(lineHeightStyle = LINES_FIT_EMOTES),
-        onTextLayout = { textLayout.result = it },
+        onTextLayout = {
+            textLayout.result = it
+            onTextLayout?.invoke(it)
+        },
         modifier = if (!plainLinks) modifier else modifier.openLinksOnTap(text, textLayout) { currentOnLinkTap?.invoke(it) },
     )
 }

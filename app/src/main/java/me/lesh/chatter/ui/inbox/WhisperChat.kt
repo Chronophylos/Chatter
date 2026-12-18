@@ -61,7 +61,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.ceil
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
@@ -246,7 +250,7 @@ internal fun whispersToCopy(whispers: List<InboxWhisper>, nameOf: (InboxWhisper)
 
 /**
  * The messages from the bottom up. Whispers from one side within a few minutes form a group: they
- * sit close, round off only on the outside and show the time once, under the last one. A hold on
+ * sit close and round off only on the outside. A hold on
  * a whisper's row calls [onSelect], and so does a tap while any is selected.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -399,6 +403,7 @@ private fun Bubble(
         RoundedCornerShape(topStart = top, topEnd = BUBBLE_CORNER, bottomEnd = BUBBLE_CORNER, bottomStart = bottom)
     }
     val context = LocalContext.current
+    val time = remember(whisper.timestamp) { DateFormat.getTimeFormat(context).format(Date(whisper.timestamp)) }
     Column(
         horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
         modifier = Modifier
@@ -407,20 +412,51 @@ private fun Bubble(
     ) {
         Surface(color = if (mine) ownBubbleColor() else colors.surfaceContainerHighest, shape = shape) {
             val textColor = if (mine) colors.onPrimaryContainer else colors.onSurface
-            val padding = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-            if (segments == null) {
-                Text(whisper.text, style = MaterialTheme.typography.bodyLarge, color = textColor, modifier = padding)
-            } else {
-                MessageText(segments, style, imageLoader, MaterialTheme.typography.bodyLarge, textColor, padding, onLinkTap)
+            val timeColor = if (mine) colors.onPrimaryContainer.copy(alpha = OWN_TIME_ALPHA) else colors.onSurfaceVariant
+            TextWithTime(time, timeColor, Modifier.padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) { onTextLayout ->
+                if (segments == null) {
+                    Text(whisper.text, style = MaterialTheme.typography.bodyLarge, color = textColor, onTextLayout = onTextLayout)
+                } else {
+                    MessageText(segments, style, imageLoader, MaterialTheme.typography.bodyLarge, textColor, onLinkTap = onLinkTap, onTextLayout = onTextLayout)
+                }
             }
         }
-        if (!joinsNewer) {
-            Text(
-                remember(whisper.timestamp) { DateFormat.getTimeFormat(context).format(Date(whisper.timestamp)) },
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp, start = 6.dp, end = 6.dp),
-            )
+    }
+}
+
+/**
+ * [text] with [time] at its bottom end, as a messaging app puts it: beside the last line where it
+ * fits there, under it where not.
+ */
+@Composable
+private fun TextWithTime(
+    time: String,
+    timeColor: Color,
+    modifier: Modifier,
+    text: @Composable (onTextLayout: (TextLayoutResult) -> Unit) -> Unit,
+) {
+    // Text reports its layout while it is measured, so it is there once the text's measure returns.
+    val lastLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
+    Layout(
+        content = {
+            text { lastLayout[0] = it }
+            Text(time, style = MaterialTheme.typography.labelSmall, color = timeColor, maxLines = 1)
+        },
+        modifier = modifier,
+    ) { (textMeasurable, timeMeasurable), constraints ->
+        val textPlaceable = textMeasurable.measure(constraints.copy(minWidth = 0))
+        val timePlaceable = timeMeasurable.measure(Constraints())
+        // Right-to-left lines end at the full width, so their time always goes under them.
+        val lastLineEnd = lastLayout[0]?.takeIf { it.lineCount > 0 }?.let { ceil(it.getLineRight(it.lineCount - 1)).toInt() }
+            ?: textPlaceable.width
+        val besideWidth = lastLineEnd + TIME_GAP.roundToPx() + timePlaceable.width
+        val beside = besideWidth <= constraints.maxWidth
+        val width = maxOf(textPlaceable.width, if (beside) besideWidth else timePlaceable.width)
+            .coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = textPlaceable.height + if (beside) 0 else timePlaceable.height
+        layout(width, height) {
+            textPlaceable.placeRelative(0, 0)
+            timePlaceable.placeRelative(width - timePlaceable.width, height - timePlaceable.height)
         }
     }
 }
@@ -444,6 +480,8 @@ private const val FLASH_IN_MS = 150
 private const val FLASH_OUT_MS = 1_200
 private const val FLASH_ALPHA = 0.5f
 private const val SELECTION_ALPHA = 0.2f
+private const val OWN_TIME_ALPHA = 0.7f
+private val TIME_GAP = 8.dp
 
 /** Longer apart than this, two whispers from one side start a new group. */
 private const val GROUP_GAP_MS = 5 * 60_000L
