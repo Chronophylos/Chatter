@@ -32,6 +32,24 @@ class UserPicturesTest {
     }
 
     @Test
+    fun forgetsThoseAskedForLongestAgoButNotThoseAskedForNow() = runTest {
+        val asked = mutableListOf<List<String>>()
+        val pictures = UserPictures({ logins -> asked += logins; logins.associateWith { "https://$it.png" } }, backgroundScope, maxKnown = 2)
+
+        pictures.request(listOf("mila", "bob"))
+        runCurrent()
+        pictures.request(listOf("mila"))
+        pictures.request(listOf("flo"))
+        runCurrent()
+        assertEquals(setOf("mila", "flo"), pictures.urls.value.keys)
+
+        pictures.request(listOf("a", "b", "c"))
+        runCurrent()
+        assertEquals(setOf("a", "b", "c"), pictures.urls.value.keys)
+        assertEquals(listOf(listOf("mila", "bob"), listOf("flo"), listOf("a", "b", "c")), asked)
+    }
+
+    @Test
     fun asksAgainAfterAFailedLookup() = runTest {
         var fail = true
         val pictures = UserPictures({ if (fail) error("offline") else mapOf("mila" to "https://mila.png") }, backgroundScope)

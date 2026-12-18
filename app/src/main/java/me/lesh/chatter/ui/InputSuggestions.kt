@@ -71,6 +71,10 @@ internal class InputSuggestions(
     private var pictureSuggestionJob: Job? = null
     private var whisperSuggestionJob: Job? = null
 
+    /** [whisperNames] and when they were gathered, in [System.nanoTime]. */
+    @Volatile
+    private var whisperNamesKept: Pair<Long, List<String>>? = null
+
     fun onInputChange(value: TextFieldValue) {
         composer.input = value
         refresh()
@@ -130,7 +134,7 @@ internal class InputSuggestions(
      * command, and neither is a whisper, which has no [channel].
      */
     private suspend fun rank(channel: String?, word: Autocomplete.Word, commands: Boolean = true): List<Suggestion> {
-        suspend fun names() = if (channel == null) whisperNames() else chatters(channel)
+        suspend fun names() = if (channel == null) keptWhisperNames() else chatters(channel)
         // A sign can also start a Twitch smiley like ">(", so without a command the emotes get it.
         if (commands && channel != null && word.start == 0 && BotCommands.startsLikeCommand(word.text)) {
             val commands = botCommands.suggest(channel, word.text)
@@ -162,6 +166,16 @@ internal class InputSuggestions(
             }
             emotes + users
         } else emptyList()
+    }
+
+    /**
+     * [whisperNames], gathered again only after a few seconds: they are every open channel's
+     * chatters, thousands with a few busy ones, and gathering them holds up the chat.
+     */
+    private suspend fun keptWhisperNames(): List<String> {
+        val kept = whisperNamesKept
+        if (kept != null && System.nanoTime() - kept.first < WHISPER_NAMES_FRESH_NS) return kept.second
+        return whisperNames().also { whisperNamesKept = System.nanoTime() to it }
     }
 
     fun applySuggestion(s: Suggestion) {
@@ -256,3 +270,6 @@ internal class InputSuggestions(
         rememberEmote(value)
     }
 }
+
+/** How long the names gathered for a whisper are used before they are gathered again. */
+private const val WHISPER_NAMES_FRESH_NS = 10_000_000_000L
