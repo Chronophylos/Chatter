@@ -400,6 +400,8 @@ fun MessageRow(
 /**
  * A message's text alone, with its emotes, for a place that draws its own frame around it, such as
  * a whisper's bubble. Emotes keep the size they have in the chat, whatever [textStyle]'s size.
+ * With [onLinkTap], a short tap on a link calls it instead of opening the link, and a hold passes
+ * through to whatever holds the text: a Compose link takes the whole touch.
  */
 @Composable
 fun MessageText(
@@ -409,8 +411,10 @@ fun MessageText(
     textStyle: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    onLinkTap: ((url: String) -> Unit)? = null,
 ) {
-    val built = remember(segments, style) { buildBody(segments, style) }
+    val plainLinks = onLinkTap != null
+    val built = remember(segments, style, plainLinks) { buildBody(segments, style, plainLinks) }
     val measured = pendingAspects(built)
     val chatEmoteEm = if (style.largeEmotes) LARGE_EMOTE_EM else EMOTE_EM
     val emoteEm = chatEmoteEm * style.fontSize / textStyle.fontSize.value
@@ -421,12 +425,15 @@ fun MessageText(
     }
     val lineSpacing = textStyle.lineHeight.value / textStyle.fontSize.value
     val text = remember(built, lineSpacing, emoteEm) { built.bodyText(lineSpacing, emoteEm) }
+    val textLayout = remember { TextLayoutHolder() }
+    val currentOnLinkTap by rememberUpdatedState(onLinkTap)
     Text(
         text = text,
         inlineContent = inlineContent,
         color = color,
         style = textStyle.copy(lineHeightStyle = LINES_FIT_EMOTES),
-        modifier = modifier,
+        onTextLayout = { textLayout.result = it },
+        modifier = if (!plainLinks) modifier else modifier.openLinksOnTap(text, textLayout) { currentOnLinkTap?.invoke(it) },
     )
 }
 

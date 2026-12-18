@@ -162,6 +162,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** The user's Twitch id, for the supporter claim; GitHub Sponsors does not know it. */
     val ownTwitchId: String? get() = c.auth.account?.userId
     val ownLogin: String get() = c.auth.account?.login.orEmpty()
+    val ownDisplayName: String get() = c.auth.account?.let { it.displayName.ifEmpty { it.login } }.orEmpty()
 
     /** All logged-in accounts, for the account switcher. */
     val accounts = c.auth.accounts

@@ -1,15 +1,19 @@
 package me.lesh.chatter.ui.inbox
 
+import android.content.ClipData
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.toClipEntry
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +77,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
 import me.lesh.chatter.ui.theme.isAppInDarkTheme
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 
 /** Who a whisper conversation is with; enough to open one before anything was exchanged. */
 data class WhisperTarget(val login: String, val userId: String?, val displayName: String)
@@ -78,11 +90,16 @@ data class WhisperTarget(val login: String, val userId: String?, val displayName
  * Twitch keeps no whisper history to load, so it holds what Chatter received and sent. Their
  * picture and name on top open their user card through [onOpenUser]. [jumpTo] is the id of a
  * whisper to scroll to and flash, as one the search found; [onJumped] follows once it did.
+ *
+ * Holding a whisper selects it, as in a messaging app: the bar on top then holds what can be done
+ * with the selection, and a tap adds or removes more whispers until back or the cross ends it.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WhisperChat(
     name: String,
+    /** The user's own name, for their whispers when several are copied. */
+    ownName: String,
     nameColor: Color,
     pictureUrl: String?,
     imageLoader: ImageLoader,
@@ -100,12 +117,42 @@ internal fun WhisperChat(
     input: @Composable (background: Color) -> Unit,
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    // A whisper deleted meanwhile drops out, and the selection ends with the last one.
+    val selected = messages.filter { it.id in selectedIds }
+    val clearSelection = { selectedIds = emptyList() }
+    if (selected.isNotEmpty()) {
+        NavigationBackHandler(
+            state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+            onBackCompleted = clearSelection,
+        )
+    }
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val background = chatBackground()
     Scaffold(
         containerColor = background,
         snackbarHost = { MessagePillHost(snackbar) },
         topBar = {
-            TopAppBar(
+            if (selected.isNotEmpty()) {
+                SelectionBar(
+                    count = selected.size,
+                    background = background,
+                    onClose = clearSelection,
+                    onCopy = {
+                        val dateFormat = DateFormat.getDateFormat(context)
+                        val timeFormat = DateFormat.getTimeFormat(context)
+                        val text = whispersToCopy(
+                            selected,
+                            nameOf = { if (it.outgoing) ownName else name },
+                            timeOf = { Date(it).let { date -> "${dateFormat.format(date)}, ${timeFormat.format(date)}" } },
+                        )
+                        scope.launch { clipboard.setClipEntry(ClipData.newPlainText(null, text).toClipEntry()) }
+                        clearSelection()
+                    },
+                )
+            } else TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = background),
                 title = {
                     Row(
@@ -148,7 +195,12 @@ internal fun WhisperChat(
                 ) { PersonAvatar(name, nameColor, pictureUrl, imageLoader, size = EMPTY_PICTURE_SIZE) }
             }
         } else {
-            Bubbles(messages, drawn, style, imageLoader, jumpTo, onJumped, Modifier.padding(padding))
+            Bubbles(
+                messages, drawn, style, imageLoader, jumpTo, onJumped,
+                selectedIds = selectedIds,
+                onSelect = { id -> selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id },
+                modifier = Modifier.padding(padding),
+            )
         }
     }
 
@@ -164,10 +216,40 @@ internal fun WhisperChat(
     }
 }
 
+/** In place of the conversation's bar while whispers are selected: how many, and what to do with them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(count: Int, background: Color, onClose: () -> Unit, onCopy: () -> Unit) {
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = background),
+        title = { Text(count.toString()) },
+        navigationIcon = {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Default.Close, stringResource(R.string.cancel))
+            }
+        },
+        actions = {
+            IconButton(onClick = onCopy) {
+                Icon(painterResource(R.drawable.ic_content_copy), stringResource(R.string.action_copy))
+            }
+        },
+    )
+}
+
+/**
+ * The text a messaging app copies: one whisper's text alone, several as lines with when and who,
+ * the oldest first.
+ */
+internal fun whispersToCopy(whispers: List<InboxWhisper>, nameOf: (InboxWhisper) -> String, timeOf: (Long) -> String): String =
+    whispers.singleOrNull()?.text
+        ?: whispers.sortedBy { it.timestamp }.joinToString("\n") { "[${timeOf(it.timestamp)}] ${nameOf(it)}: ${it.text}" }
+
 /**
  * The messages from the bottom up. Whispers from one side within a few minutes form a group: they
- * sit close, round off only on the outside and show the time once, under the last one.
+ * sit close, round off only on the outside and show the time once, under the last one. A hold on
+ * a whisper's row calls [onSelect], and so does a tap while any is selected.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubbles(
     messages: List<InboxWhisper>,
@@ -176,6 +258,8 @@ private fun Bubbles(
     imageLoader: ImageLoader,
     jumpTo: String?,
     onJumped: () -> Unit,
+    selectedIds: List<String>,
+    onSelect: (id: String) -> Unit,
     modifier: Modifier,
 ) {
     val list = rememberLazyListState()
@@ -202,6 +286,11 @@ private fun Bubbles(
         }
     }
     val flashColor = style.mentionBackground.copy(alpha = FLASH_ALPHA)
+    val selectionColor = MaterialTheme.colorScheme.primary.copy(alpha = SELECTION_ALPHA)
+    val selecting = selectedIds.isNotEmpty()
+    val uriHandler = LocalUriHandler.current
+    val selectLabel = stringResource(R.string.whisper_select)
+    val unselectLabel = stringResource(R.string.whisper_unselect)
     val zone = remember { ZoneId.systemDefault() }
     val today = LocalDate.now(zone)
     fun dayOf(w: InboxWhisper) = Instant.ofEpochMilli(w.timestamp).atZone(zone).toLocalDate()
@@ -212,7 +301,8 @@ private fun Bubbles(
     LazyColumn(
         state = list,
         reverseLayout = true,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        // Across the full width, so a selected row tints from edge to edge.
+        contentPadding = PaddingValues(vertical = 12.dp),
         modifier = modifier.fillMaxSize(),
     ) {
         itemsIndexed(messages, key = { _, w -> w.id }) { i, whisper ->
@@ -221,15 +311,8 @@ private fun Bubbles(
             val firstOfDay = older == null || dayOf(older) != dayOf(whisper)
             val joinsOlder = joined(older, whisper)
             val joinsNewer = joined(whisper, newer)
-            Column(
-                Modifier
-                    .animateItem()
-                    .padding(top = if (joinsOlder) 2.dp else 10.dp)
-                    .then(
-                        if (whisper.id == flashing) Modifier.drawBehind { drawRoundRect(flashColor, cornerRadius = CornerRadius(12.dp.toPx()), alpha = flash.value) }
-                        else Modifier,
-                    ),
-            ) {
+            val isSelected = whisper.id in selectedIds
+            Column(Modifier.animateItem().padding(top = if (joinsOlder) 2.dp else 10.dp)) {
                 if (firstOfDay) {
                     Text(
                         dayLabel(dayOf(whisper), today),
@@ -238,7 +321,32 @@ private fun Bubbles(
                         modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp, bottom = 12.dp),
                     )
                 }
-                Bubble(whisper, drawn[whisper.id], style, imageLoader, joinsOlder = joinsOlder, joinsNewer = joinsNewer)
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        // Over the row rather than behind it: behind, their grey bubble would sink into it.
+                        .then(if (isSelected) Modifier.drawWithContent { drawContent(); drawRect(selectionColor) } else Modifier)
+                        // The highlight is feedback enough; a ripple would cross the whole width.
+                        .combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            onClickLabel = if (!selecting) null else if (isSelected) unselectLabel else selectLabel,
+                            onLongClickLabel = if (isSelected) null else selectLabel,
+                            onLongClick = { if (!isSelected) onSelect(whisper.id) },
+                            onClick = { if (selecting) onSelect(whisper.id) },
+                        )
+                        .padding(horizontal = 16.dp)
+                        .then(
+                            if (whisper.id == flashing) Modifier.drawBehind { drawRoundRect(flashColor, cornerRadius = CornerRadius(12.dp.toPx()), alpha = flash.value) }
+                            else Modifier,
+                        ),
+                ) {
+                    Bubble(
+                        whisper, drawn[whisper.id], style, imageLoader, joinsOlder = joinsOlder, joinsNewer = joinsNewer,
+                        // While selecting, a tap on a link selects like a tap anywhere else.
+                        onLinkTap = { url -> if (!selecting) uriHandler.openUri(url) },
+                    )
+                }
             }
         }
         // Last in a reversed list, so it sits above the oldest whisper.
@@ -278,6 +386,7 @@ private fun Bubble(
     imageLoader: ImageLoader,
     joinsOlder: Boolean,
     joinsNewer: Boolean,
+    onLinkTap: (url: String) -> Unit,
 ) {
     val mine = whisper.outgoing
     val colors = MaterialTheme.colorScheme
@@ -302,7 +411,7 @@ private fun Bubble(
             if (segments == null) {
                 Text(whisper.text, style = MaterialTheme.typography.bodyLarge, color = textColor, modifier = padding)
             } else {
-                MessageText(segments, style, imageLoader, MaterialTheme.typography.bodyLarge, textColor, padding)
+                MessageText(segments, style, imageLoader, MaterialTheme.typography.bodyLarge, textColor, padding, onLinkTap)
             }
         }
         if (!joinsNewer) {
@@ -334,6 +443,7 @@ private fun ownBubbleColor(): Color {
 private const val FLASH_IN_MS = 150
 private const val FLASH_OUT_MS = 1_200
 private const val FLASH_ALPHA = 0.5f
+private const val SELECTION_ALPHA = 0.2f
 
 /** Longer apart than this, two whispers from one side start a new group. */
 private const val GROUP_GAP_MS = 5 * 60_000L

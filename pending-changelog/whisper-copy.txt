@@ -1,0 +1,1 @@
+minor: Hold a whisper to select it, then copy it, alone or with others

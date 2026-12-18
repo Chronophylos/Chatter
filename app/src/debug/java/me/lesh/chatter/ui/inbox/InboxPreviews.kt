@@ -135,6 +135,7 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
     SampleTheme(dark) {
         WhisperChat(
             name = "Mila",
+            ownName = "You",
             nameColor = readableNameColor(0xFFFF69B4.toInt(), "mila", dark),
             pictureUrl = SamplePictures["mila"],
             imageLoader = sampleImageLoader(),

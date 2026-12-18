@@ -309,6 +309,7 @@ fun InboxScreen(
                 var noting by rememberSaveable(login) { mutableStateOf(false) }
                 WhisperChat(
                     name = name,
+                    ownName = vm.ownDisplayName,
                     nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
                     pictureUrl = pictures[login],
                     imageLoader = savedLoader,
