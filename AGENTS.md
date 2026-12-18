@@ -25,6 +25,7 @@ comments, commits, changelog entries, pull requests, docs — is in English.
    - `mod-activity/<channel>`: what mods did in a channel you moderate
    - `chatters/<channel>`: who is in the chat of a channel you moderate
    - `unban-requests/<channel>`: the open unban requests of a channel you moderate
+   - `search/<channel>`: the search of a channel's chat
    - `inbox`, `inbox/whispers`, `inbox/saved`
    - `inbox/whispers/<login>`: the whisper conversation with that person
    - `settings`, `settings/<page>`, `settings/<page>/<sub-page>`: names from `SettingsPage` and

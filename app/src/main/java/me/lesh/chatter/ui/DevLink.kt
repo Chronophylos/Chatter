@@ -28,6 +28,9 @@ internal sealed interface DevLink {
     /** Who is in [channel]'s chat, over the chat. */
     data class Chatters(val channel: String) : DevLink
 
+    /** The search of the chat [page], a channel or a combined chat's key. */
+    data class Search(val page: String) : DevLink
+
     /** The open unban requests of [channel], over the chat. */
     data class UnbanRequests(val channel: String) : DevLink
 
@@ -57,6 +60,7 @@ internal sealed interface DevLink {
                 "modactivity" -> arguments.singleOrNull()?.let { ModActivity(it.lowercase()) }
                 "chatters" -> arguments.singleOrNull()?.let { Chatters(it.lowercase()) }
                 "unbanrequests" -> arguments.singleOrNull()?.let { UnbanRequests(it.lowercase()) }
+                "search" -> arguments.singleOrNull()?.let { Search(it.lowercase()) }
                 "inbox" -> when (arguments.map(::plain)) {
                     emptyList<String>(), listOf("mentions") -> Inbox(INBOX_TAB_MENTIONS)
                     listOf("whispers") -> Inbox(INBOX_TAB_WHISPERS)

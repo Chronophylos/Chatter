@@ -270,6 +270,7 @@ fun InputBar(
     onChatters: (() -> Unit)? = null,
     onUnbanRequests: (() -> Unit)? = null,
     unbanRequests: Int = 0,
+    onSearch: (() -> Unit)? = null,
     sendLater: SendLater? = null,
     buildStripe: Boolean = false,
     replyPictureUrl: String? = null,
@@ -544,6 +545,7 @@ fun InputBar(
                     onChatters = onChatters?.let { open -> { panels.fromMenu(open) } }.takeIf { offersModes && !typed },
                     onUnbanRequests = onUnbanRequests?.let { open -> { panels.fromMenu(open) } }.takeIf { offersModes && !typed },
                     unbanRequests = unbanRequests,
+                    onSearch = onSearch?.let { open -> { panels.fromMenu(open) } }.takeIf { !typed },
                 )
             }
             if (suggestionsOverChat) {

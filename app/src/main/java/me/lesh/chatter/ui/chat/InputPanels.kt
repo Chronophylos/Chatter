@@ -247,7 +247,7 @@ internal fun GrowingFromDots(visible: Boolean, dots: Offset, overChat: Boolean, 
  * messages are only there while there are any, [scheduled] of them. What does not fit in one row,
  * at least [MENU_ENTRY_MIN_WIDTH] an entry, goes on in the next, and the rows share the entries
  * evenly across the panel's width (see [menuRows]): six on a phone are three and three, not five
- * and a lone one. What only a mod may do ([onChatModes], [onModActivity], [onChatters]) follows below a line, in
+ * and a lone one. Above the mod entries they fill as many columns as those have. What only a mod may do ([onChatModes], [onModActivity], [onChatters]) follows below a line, in
  * the same columns.
  */
 @Composable
@@ -265,6 +265,7 @@ internal fun InputMenu(
     onChatters: (() -> Unit)? = null,
     onUnbanRequests: (() -> Unit)? = null,
     unbanRequests: Int = 0,
+    onSearch: (() -> Unit)? = null,
 ) {
     val entries = listOfNotNull(
         onPickPicture?.let { MenuItem(R.drawable.ic_image, stringResource(R.string.input_pick_picture), it) },
@@ -273,6 +274,7 @@ internal fun InputMenu(
         onSaved?.let { MenuItem(R.drawable.ic_bookmark_border, stringResource(R.string.saved_title), it) },
         onSendLater?.let { MenuItem(R.drawable.ic_schedule_send, stringResource(R.string.send_later), it) },
         MenuItem(R.drawable.ic_schedule, stringResource(R.string.scheduled_menu, scheduled), onScheduled).takeIf { scheduled > 0 },
+        onSearch?.let { MenuItem(R.drawable.ic_search, stringResource(R.string.chat_search_menu), it) },
     )
     val modEntries = listOfNotNull(
         onChatModes?.let { MenuItem(R.drawable.ic_shield, stringResource(R.string.chat_modes), it) },
@@ -283,8 +285,12 @@ internal fun InputMenu(
     InputPanelSurface(title = null, onClose = null, modifier) {
         BoxWithConstraints(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
             val fit = (maxWidth / MENU_ENTRY_MIN_WIDTH).toInt().coerceAtLeast(1)
-            val rows = menuRows(entries, fit)
             val modRows = menuRows(modEntries, fit)
+            val modWidth = modRows.maxOfOrNull { it.size } ?: 0
+            val balanced = menuRows(entries, fit)
+            // Above a wider mod row the rows fill its columns first: six under four are four and
+            // two, so no column stays empty at the top.
+            val rows = if (modWidth > (balanced.maxOfOrNull { it.size } ?: 0)) entries.chunked(modWidth) else balanced
             val perRow = (rows + modRows).maxOfOrNull { it.size } ?: 1
             Column {
                 MenuRows(rows, perRow)

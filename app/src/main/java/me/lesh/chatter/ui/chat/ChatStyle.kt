@@ -118,6 +118,9 @@ data class ChatStyle(
      * [forRow]. Unspecified for the plain chat and on dark themes.
      */
     val textBackground: Color = Color.Unspecified,
+    /** Words a search found, marked in the text on [searchMarkBackground]; see [me.lesh.chatter.chat.ChatSearch]. */
+    val searchMarks: List<String> = emptyList(),
+    val searchMarkBackground: Color = Color.Unspecified,
 )
 
 val ChatStyle.lineHeight: TextUnit get() = (fontSize * lineSpacing).sp

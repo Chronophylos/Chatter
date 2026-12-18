@@ -29,10 +29,11 @@ import me.lesh.chatter.ui.mod.UnbanRequestsScreen
 import me.lesh.chatter.ui.onboarding.OnboardingScreen
 import me.lesh.chatter.ui.onboarding.SevenTvStyleIntroScreen
 import me.lesh.chatter.ui.recap.RecapScreen
+import me.lesh.chatter.ui.search.ChatSearchScreen
 import me.lesh.chatter.ui.settings.CrashOfferSheet
 
 /** The screens after login: the chat and those it opens over itself, deepest last for the slide's direction. */
-private enum class Screen { Chat, Channel, ModActivity, Chatters, UnbanRequests, Inbox, Picture, Settings, Recap }
+private enum class Screen { Chat, Search, Channel, ModActivity, Chatters, UnbanRequests, Inbox, Picture, Settings, Recap }
 
 @Composable
 fun AppRoot(vm: MainViewModel) {
@@ -61,6 +62,7 @@ fun AppRoot(vm: MainViewModel) {
     LaunchedEffect(requestedChannel) {
         if (requestedChannel == null) return@LaunchedEffect
         channelPage = null
+        vm.hideChatSearch()
         vm.openModActivity.value = null
         vm.openChatters.value = null
         vm.openUnbanRequests.value = null
@@ -71,6 +73,7 @@ fun AppRoot(vm: MainViewModel) {
         if (auth is AuthState.LoggedOut) {
             showSettings = false
             channelPage = null
+            vm.endChatSearch()
             vm.openModActivity.value = null
             vm.openChatters.value = null
             vm.openUnbanRequests.value = null
@@ -100,10 +103,12 @@ fun AppRoot(vm: MainViewModel) {
         vm.openModActivity.value = (link as? DevLink.ModActivity)?.channel
         vm.openChatters.value = (link as? DevLink.Chatters)?.channel
         vm.openUnbanRequests.value = (link as? DevLink.UnbanRequests)?.channel
+        vm.endChatSearch()
         when (link) {
             is DevLink.Chat -> link.channel?.let { vm.requestedChannel.value = it }
             is DevLink.Inbox -> vm.requestedInbox.value = link.tab
             is DevLink.Whisper -> vm.openWhisper(link.login, userId = null, displayName = null)
+            is DevLink.Search -> vm.openChatSearch(link.page)
             is DevLink.ChannelPage, is DevLink.ModActivity, is DevLink.Chatters,
             is DevLink.UnbanRequests -> Unit
             // The settings open on the link's page and clear it then.
@@ -125,6 +130,10 @@ fun AppRoot(vm: MainViewModel) {
     val unbanRequestsChannel by vm.openUnbanRequests.collectAsStateWithLifecycle()
     var shownUnbanRequestsChannel by remember { mutableStateOf("") }
     unbanRequestsChannel?.let { shownUnbanRequestsChannel = it }
+    val search by vm.chatSearch.collectAsStateWithLifecycle()
+    // Kept while the search slides away, after it ended.
+    var shownSearch by remember { mutableStateOf<ChatSearchSession?>(null) }
+    search?.let { shownSearch = it }
     val pictureOpened by vm.pictureInput.opened.collectAsStateWithLifecycle()
     LaunchedEffect(pictureOpened) {
         if (!pictureOpened) return@LaunchedEffect
@@ -175,6 +184,7 @@ fun AppRoot(vm: MainViewModel) {
                 unbanRequestsChannel != null -> Screen.UnbanRequests
                 modActivityChannel != null -> Screen.ModActivity
                 channelPage != null -> Screen.Channel
+                search?.shown == true -> Screen.Search
                 else -> Screen.Chat
             }
             val toChat = {
@@ -190,12 +200,21 @@ fun AppRoot(vm: MainViewModel) {
                 Screen.Recap -> vm::closeRecap
                 Screen.Settings -> if (picture) ({ showSettings = false }) else toChat
                 Screen.Picture -> ({ if (vm.picture.isBusy) vm.picture.cancel() else vm.picture.close() })
+                Screen.Search -> vm::endChatSearch
                 else -> toChat
             }
             // The look back covers the settings and takes them out of composition; this brings them
             // back on the page it was opened from. Closed settings start at their home again.
             val settingsState = rememberSaveableStateHolder()
             LaunchedEffect(showSettings) { if (!showSettings) settingsState.removeState(Screen.Settings) }
+            // The search leaves composition for a message it found and comes back where it was; a
+            // new search starts at the top.
+            val searchKey = search?.key
+            var keptSearch by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(searchKey) {
+                keptSearch?.takeIf { it != searchKey }?.let { settingsState.removeState("search$it") }
+                keptSearch = searchKey
+            }
             // The chat leaves composition while another screen covers it, and is only underneath
             // while one slides or is dragged away.
             rememberPredictiveTransition(
@@ -208,6 +227,7 @@ fun AppRoot(vm: MainViewModel) {
                     screen == Screen.Settings && picture -> Screen.Picture
                     screen == Screen.Settings && showInbox -> Screen.Inbox
                     screen == Screen.Picture && showInbox -> Screen.Inbox
+                    screen != Screen.Search && search?.shown == true -> Screen.Search
                     else -> Screen.Chat
                 },
                 onBack = back,
@@ -218,6 +238,11 @@ fun AppRoot(vm: MainViewModel) {
                 when (shown) {
                     Screen.Recap -> RecapScreen(vm, shownRecapYear, onClose = vm::closeRecap)
                     Screen.Settings -> settingsState.SaveableStateProvider(Screen.Settings) { SettingsScreen(vm, onBack = back) }
+                    Screen.Search -> shownSearch?.let { session ->
+                        settingsState.SaveableStateProvider("search${session.key}") {
+                            ChatSearchScreen(vm, session, onBack = vm::endChatSearch)
+                        }
+                    }
                     Screen.Picture -> SendPictureScreen(vm)
                     Screen.Inbox -> InboxScreen(
                         vm,
