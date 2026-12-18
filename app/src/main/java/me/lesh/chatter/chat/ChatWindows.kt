@@ -50,9 +50,12 @@ class ChatWindows {
     /** Whether [channel] is on screen in any window. */
     fun isWatching(channel: String): Boolean = shown.values.any { channel in it }
 
-    /** True while the inbox's whisper tab is in front. */
-    val whispersVisible = MutableStateFlow(false)
+    /** The person whose whisper conversation the inbox shows, or null while it shows none. */
+    val whisperConversation = MutableStateFlow<WhisperPartner?>(null)
 
-    /** Whether a whisper arriving now would be seen right away. */
-    fun isWatchingWhispers(): Boolean = _anyVisible.value && whispersVisible.value
+    /**
+     * Whether [whisper] would be seen right away: its conversation is open in the app. The list of
+     * conversations does not count, as a new whisper there only adds to a count.
+     */
+    fun isReading(whisper: InboxWhisper): Boolean = appVisible && whisperConversation.value?.isWith(whisper) == true
 }

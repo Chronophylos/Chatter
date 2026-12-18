@@ -64,7 +64,9 @@ import me.lesh.chatter.chat.UserPictures
 import me.lesh.chatter.chat.BotCommands
 import me.lesh.chatter.chat.BotListFiles
 import me.lesh.chatter.net.BotApi
+import me.lesh.chatter.chat.WhisperFiles
 import me.lesh.chatter.chat.WhisperInboxRepository
+import me.lesh.chatter.chat.WhisperOutbox
 import me.lesh.chatter.chat.WhisperResult
 import me.lesh.chatter.chat.WhisperSender
 import me.lesh.chatter.chat.XPostSource
@@ -297,7 +299,7 @@ class AppContainer(
     private val activeUserId: StateFlow<String?> =
         auth.state.map { (it as? AuthState.LoggedIn)?.account?.userId }.stateIn(scope, SharingStarted.Eagerly, null)
     val inbox = MentionInboxRepository(inboxStore, activeUserId, scope) { chat.windows.anyVisible.value }
-    val whisperInbox = WhisperInboxRepository(inboxStore, activeUserId, auth.knownUserIds, scope)
+    val whisperInbox = WhisperInboxRepository(WhisperFiles(context.filesDir.resolve("whispers"), unsaved), inboxStore, activeUserId, auth.knownUserIds, scope)
     val sevenTvEditing = SevenTvEditing(
         authStore, sevenTvApi, activeUserId,
         isActive = { it == auth.account?.userId && it !in auth.removed.value },
@@ -320,10 +322,11 @@ class AppContainer(
     val irc: IrcConnection = IrcConnection(socketHttp, scope, situation = ::situation) { chat.priority(it) }
     private val connector = ChatConnector(irc, auth.state)
     // Nothing sends before the container is built, so [chat] exists by then.
-    val whisperSender = WhisperSender(context, helix, auth) { owner, login, userId, name, text ->
-        chat.showSentWhisper(owner, login, userId, name, text)
-        whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
+    val whisperSender = WhisperSender(context, helix, auth) { sent ->
+        chat.showSentWhisper(sent)
+        whisperInbox.addSent(sent)
     }
+    val whisperOutbox = WhisperOutbox(scope) { whisperSender.send(it.login, it.userId, it.text, it.owner, it.id, it.timestamp) }
     private val chatters = ChatterRegistry()
     private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = { userId ->
         // Checked after reading: an account switch while reading leaves the previous account's answer behind.
@@ -340,7 +343,12 @@ class AppContainer(
         onWrote = sevenTvPresence::wrote,
         storedWhispers = { whisperInbox.whispers.value },
     )
-    private val eventSubFeeds = EventSubFeeds(eventSub, auth, chat.rooms, chat.windows, chat::priority, scope)
+    private val eventSubFeeds = EventSubFeeds(
+        eventSub, auth, chat.rooms, chat.windows, chat::priority,
+        // Only a disconnect sets it: a lost connection that is being retried still counts as open.
+        chatOpen = irc.state.map { it != ConnectionState.Disconnected }.distinctUntilChanged(),
+        scope,
+    )
 
     /** Messages the user planned to send later. */
     val scheduled = ScheduledMessages(
@@ -357,7 +365,7 @@ class AppContainer(
 
     val storage = StorageUsage(
         context, { diskCache }, http.cache,
-        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges,
+        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges, whisperInbox::size,
     ) {
         sevenTvEvents.startOver(badges::forgetCosmetics)
     }
@@ -395,7 +403,9 @@ class AppContainer(
 
     // Needs the image loader: mention notifications use the channel avatar as icon.
     private val channelIcons = ChannelIcons(context, channels, imageLoader)
-    val notifier = ChatNotifier(context, channels, helix, settings.settings, channelIcons, dataSaving.active, nicknames::nicknameOf) { auth.account?.userId }
+    val notifier = ChatNotifier(
+        context, channels, helix, settings.settings, channelIcons, dataSaving.active, nicknames::nicknameOf, whisperInbox::whispersWith,
+    ) { auth.account?.userId }
     private val shortcuts = ChannelShortcuts(
         context, channels.identities, auth.state.map { it is AuthState.LoggedIn }.distinctUntilChanged(), channelIcons, scope,
     )
@@ -434,6 +444,8 @@ class AppContainer(
             emotes.forgetTwitchUserEmotes(userIds)
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
+            whisperOutbox.forget(userIds)
+            notifier.forgetWhisperShortcuts(userIds)
             sevenTvEditing.forget(userIds)
             settings.forgetOwnSevenTvStyle(userIds)
         }
@@ -561,9 +573,13 @@ class AppContainer(
         }
         // A whisper already names its account; the active one may have changed since it arrived.
         scope.launch {
-            chat.whispers.collect {
-                AppLog.d("Chat", "Whisper arrived")
-                whisperInbox.add(it)
+            chat.whispers.collect { (whisper, emotesOnly, announce) ->
+                if (emotesOnly) {
+                    whisperInbox.addEmotes(whisper)
+                } else {
+                    AppLog.d("Chat", "Whisper arrived")
+                    whisperInbox.add(whisper, announce)
+                }
             }
         }
         // Side by side: the login decides when the chat can show and connect, and the chat waits
@@ -606,7 +622,10 @@ class AppContainer(
                 // Someone looking at "Connecting…" should not wait out a long backoff.
                 if (visible) irc.retryNow()
                 // Android may end the process any time after the app leaves the screen.
-                if (!visible) inbox.saveNow()
+                if (!visible) {
+                    inbox.saveNow()
+                    whisperInbox.saveNow()
+                }
                 // The global set comes from Helix, which needs a login.
                 if (visible && auth.account != null) {
                     badges.retryMissing()

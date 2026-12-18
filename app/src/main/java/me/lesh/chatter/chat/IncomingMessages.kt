@@ -1,5 +1,6 @@
 package me.lesh.chatter.chat
 
+import me.lesh.chatter.eventsub.EventSubEvent
 import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.stats.TalkedTo
 import java.util.UUID
@@ -43,6 +44,8 @@ class IncomingMessages(
      * A whisper with its [InboxWhisper.owner] set, and whether the whisper tab was in front.
      */
     private val onWhisper: (whisper: InboxWhisper, watched: Boolean) -> Unit,
+    /** A whisper given already, again with the emotes it lacked; see [WhisperInboxRepository.add]. */
+    private val onWhisperEmotes: (whisper: InboxWhisper) -> Unit = {},
     /**
      * A channel reported its Twitch id for the first time; its emotes and badges can be fetched.
      */
@@ -69,6 +72,8 @@ class IncomingMessages(
     private val moderates: (channel: String) -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val whisperCopies = WhisperCopies(now)
+
     /**
      * Shared ids of recently reported mentions. A Shared Chat message arrives in every channel of
      * the session and would otherwise notify once per open channel.
@@ -178,7 +183,7 @@ class IncomingMessages(
         val channel = msg.channel
         when (msg.command) {
             "PRIVMSG", "USERNOTICE" -> if (channel != null) onChatMessage(channel, msg)
-            "WHISPER" -> InboxWhisper.from(msg)?.let { onWhisper(it, recipient = msg.params.firstOrNull()) }
+            "WHISPER" -> InboxWhisper.from(msg)?.let { whisperFromIrc(it, recipient = msg.params.firstOrNull()) }
             "NOTICE" -> if (channel != null) {
                 // Every refusal of a sent message has a msg-id of this form. The message was never
                 // delivered, so it is struck out and the notice says why.
@@ -291,13 +296,41 @@ class IncomingMessages(
      * Binds the whisper to the account Twitch addressed it to. Fixed here, because by the time it is
      * stored or notified another account may be active; one for an account that is gone is dropped.
      */
-    private fun onWhisper(whisper: InboxWhisper, recipient: String?) {
+    private fun whisperFromIrc(whisper: InboxWhisper, recipient: String?) {
         val owner = recipient?.let(accountOf) ?: return
-        val muted = filters().muted
-        if (muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
         val self = selfLogin()
-        if (recipient.equals(self, ignoreCase = true)) showInChats(whisper, self)
-        onWhisper(whisper.copy(owner = owner), windows.isWatchingWhispers())
+        receiveWhisper(WhisperCopies.Route.Irc, whisper, owner, self, toActiveAccount = recipient.equals(self, ignoreCase = true))
+    }
+
+    /** A whisper EventSub delivered to [owner]'s session. One the user sent is recorded when sending. */
+    fun whisperFromEventSub(owner: String, event: EventSubEvent.Whispered) {
+        if (event.toUserId != owner) return
+        val whisper = InboxWhisper.from(event, color = chatters.colorOf(event.fromLogin))
+        val self = selfLogin()
+        receiveWhisper(WhisperCopies.Route.EventSub, whisper, owner, self, toActiveAccount = self.isNotEmpty() && accountOf(self) == owner)
+    }
+
+    private fun receiveWhisper(route: WhisperCopies.Route, whisper: InboxWhisper, owner: String, self: String, toActiveAccount: Boolean) {
+        val earlier = whisperCopies.earlierCopy(route, owner, whisper.login, whisper.text, whisper.id)
+        if (earlier != null) {
+            // EventSub sends no emotes, so IRC's copy coming second still brings them.
+            if (whisper.emotes != null) addWhisperEmotes(whisper.copy(id = earlier, owner = owner), self, toActiveAccount)
+            return
+        }
+        if (filters().muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
+        if (toActiveAccount) showInChats(whisper, self)
+        onWhisper(whisper.copy(owner = owner), windows.isReading(whisper))
+    }
+
+    /** Draws the copy kept of [whisper] again with its emotes, and has the inbox keep them. */
+    private fun addWhisperEmotes(whisper: InboxWhisper, self: String, toActiveAccount: Boolean) {
+        if (toActiveAccount && filters().whispersInChat) {
+            val id = WHISPER_ID_PREFIX + whisper.id
+            for (channel in buffers.channels()) {
+                buffers.update(channel, id) { shown -> whisperLine(channel, whisper, self, id, shown.timestamp, shown.historical) }
+            }
+        }
+        onWhisperEmotes(whisper)
     }
 
     /**
@@ -317,8 +350,8 @@ class IncomingMessages(
      */
     private fun showInChats(whisper: InboxWhisper, self: String) {
         if (!filters().whispersInChat) return
-        // A received one keeps the inbox's id, so putting it back after a restart finds it there.
-        val id = WHISPER_ID_PREFIX + whisper.id.ifEmpty { UUID.randomUUID().toString() }
+        // The inbox's id, so putting it back after a restart finds it there.
+        val id = WHISPER_ID_PREFIX + whisper.id
         for (channel in buffers.channels()) {
             buffers.add(whisperLine(channel, whisper, self, id, ownTimestamp(channel), historical = false))
         }
@@ -333,10 +366,9 @@ class IncomingMessages(
         if (!filters().whispersInChat) return
         val self = selfLogin().ifEmpty { return }
         val oldest = buffers.oldestWritten(channel) ?: return
-        // A sent one has another id in the inbox than in the chat; its text tells it apart.
-        val shownSent = buffers.whispersIn(channel).filter { it.whisper?.outgoing == true }.mapTo(HashSet()) { it.text }
+        // Those shown already have the inbox's id, so merging leaves them out.
         val muted = filters().muted
-        val lines = stored.filter { it.timestamp >= oldest && !(it.outgoing && it.text in shownSent) }
+        val lines = stored.filter { it.timestamp >= oldest }
             .filterNot { !it.outgoing && muted.mutes(it.login, it.displayName, it.text) }
             .map { whisperLine(channel, it, self, WHISPER_ID_PREFIX + it.id, it.timestamp, historical = true) }
         if (lines.isNotEmpty()) buffers.merge(channel, lines)
@@ -366,6 +398,7 @@ class IncomingMessages(
             userId = if (whisper.outgoing) accountOf(self) else whisper.userId,
             color = if (whisper.outgoing) ownColor else partnerColor,
             text = whisper.text,
+            emotesTag = whisper.emotes,
             timestamp = timestamp,
             whisper = line,
             historical = historical,

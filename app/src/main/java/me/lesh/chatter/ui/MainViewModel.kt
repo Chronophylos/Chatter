@@ -33,6 +33,8 @@ import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
 import me.lesh.chatter.chat.ChatterList
+import me.lesh.chatter.chat.WhisperPartner
+import me.lesh.chatter.chat.DrawnWhisper
 import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
@@ -56,7 +58,9 @@ import me.lesh.chatter.chat.ScheduledMessage
 import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.chat.SlowWait
 import me.lesh.chatter.irc.awaitConnected
-import me.lesh.chatter.chat.WhisperResult
+import me.lesh.chatter.chat.WhisperConversation
+import me.lesh.chatter.chat.InboxWhisper
+import me.lesh.chatter.chat.KnownChatter
 import me.lesh.chatter.crash.Crash
 import me.lesh.chatter.crash.DeviceInfo
 import me.lesh.chatter.emotes.Emoji
@@ -159,6 +163,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** The user's Twitch id, for the supporter claim; GitHub Sponsors does not know it. */
     val ownTwitchId: String? get() = c.auth.account?.userId
     val ownLogin: String get() = c.auth.account?.login.orEmpty()
+    val ownDisplayName: String get() = c.auth.account?.let { it.displayName.ifEmpty { it.login } }.orEmpty()
 
     /** All logged-in accounts, for the account switcher. */
     val accounts = c.auth.accounts
@@ -277,6 +282,8 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** Name and picture of every Shared Chat partner seen so far, by channel id. */
     val chatPartners = c.chat.sharedChats.partners
     val emoteVersion = c.emotes.version
+    /** See [me.lesh.chatter.emotes.EmoteRepository.globalVersion]. */
+    val globalEmoteVersion = c.emotes.globalVersion
     val blockedUsers = c.blocked.blocked
     val blockedLogins = c.blocked.logins
     val nicknames = c.nicknames.nicknames
@@ -290,7 +297,6 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     val rewardNames = c.chat.rewards.names
     val rules = c.rules.rules
     val inboxMentions = c.inbox.mentions
-    val inboxWhispers = c.whisperInbox.whispers
     val whisperConversations = c.whisperInbox.conversations
 
     /** Profile pictures of the people in the inbox; see [requestPictures]. */
@@ -496,16 +502,21 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         c.emotes.available(channel?.let { c.chat.rooms.id(it) })
     }
 
+    /** The whisper being written in the open conversation; see [WhisperDraft]. */
+    internal val whisperDraft = WhisperDraft()
+
     internal val autocomplete: InputSuggestions = InputSuggestions(
         scope = viewModelScope,
         composer = composer,
         picture = picture,
+        whisper = whisperDraft,
         settings = settings,
         botCommands = c.botCommands,
         twitchCommands = c.twitchCommands,
         roleIn = ::roleIn,
         chatters = c.chat::chatters,
         emotesFor = inputEmotes::forChannel,
+        whisperNames = c.chat::chattersEverywhere,
         emoji = c.emoji::all,
         rememberEmote = { name -> saveSetting { addRecentEmote(name) } },
     )
@@ -543,15 +554,33 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     /** The whisper conversation open in the inbox, or null for its tabs. */
     val whisperTarget = MutableStateFlow<WhisperTarget?>(null)
 
-    /** Opens the conversation with [login] in the inbox, from a user card, a notification or its row. */
-    fun openWhisper(login: String, userId: String?, displayName: String?) {
+    /**
+     * The whisper the open conversation should scroll to and flash, found by the search. Cleared by
+     * the conversation once it scrolled there.
+     */
+    val requestedWhisper = MutableStateFlow<String?>(null)
+
+    /**
+     * Opens the conversation with [login] in the inbox, from a user card, a notification, its row
+     * or a new whisper; [at] is the id of a whisper to scroll to.
+     */
+    fun openWhisper(login: String, userId: String?, displayName: String?, at: String? = null) {
         whisperTarget.value = WhisperTarget(login.lowercase(), userId, displayName ?: login)
+        requestedWhisper.value = at
         requestedInbox.value = INBOX_TAB_WHISPERS
     }
 
     fun closeWhisper() {
         whisperTarget.value = null
+        requestedWhisper.value = null
     }
+
+    /** Everyone seen in the open channels, to start a whisper with. */
+    suspend fun knownChatters(): List<KnownChatter> = c.chat.knownChatters()
+
+    /** [login]'s Twitch account; null if there is none, a failure if Twitch did not answer. */
+    suspend fun findUser(login: String): Result<HelixUser?> =
+        runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }
 
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
     /** One-off feedback for the snackbar. */
@@ -763,10 +792,14 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         autocomplete.refresh()
     }
 
-    /** Tells the chat that the whisper tab is in front, so arriving whispers do not notify. */
-    fun setWhispersVisible(visible: Boolean) {
-        c.chat.windows.whispersVisible.value = visible
-        if (visible) c.notifier.clearWhispers()
+    /** Tells the chat whose conversation is open, so their whispers arrive read and without a notification. */
+    fun showingWhisperConversation(partner: WhisperPartner) {
+        c.chat.windows.whisperConversation.value = partner
+    }
+
+    /** [partner]'s conversation is gone from the screen; one opened in its place stays. */
+    fun leftWhisperConversation(partner: WhisperPartner) {
+        c.chat.windows.whisperConversation.compareAndSet(partner, null)
     }
 
     /**
@@ -867,10 +900,11 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     }
 
     /** The Twitch profile of [item]'s author; null if Twitch is unreachable. */
-    suspend fun profileOf(item: ChatItem): HelixUser? {
-        val login = item.login ?: return null
-        return runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }.getOrNull()
-    }
+    suspend fun profileOf(item: ChatItem): HelixUser? = item.login?.let { profileOf(it) }
+
+    /** The Twitch profile of [login]; null if Twitch is unreachable. */
+    suspend fun profileOf(login: String): HelixUser? =
+        runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }.getOrNull()
 
     /** Twitch badge image for the user's role in a channel (moderator sword etc.). */
     fun roleBadge(channel: String, role: ChatRole): Badge? =
@@ -974,15 +1008,51 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         viewModelScope.launch { c.inbox.clear() }
     }
 
-    suspend fun sendWhisper(login: String, userId: String?, text: String): WhisperResult =
-        c.whisperSender.send(login, userId, text)
+    /** Shows the draft for the conversation with [login]. */
+    fun showWhisperDraft(login: String) = whisperDraft.show(c.auth.account?.userId, login)
 
-    fun markConversationRead(login: String) {
-        viewModelScope.launch { c.whisperInbox.markConversationRead(login) }
+    /** See [WhisperDraft.leave]. */
+    fun leaveWhisperDraft(login: String) = whisperDraft.leave(c.auth.account?.userId, login)
+
+    /** Whispers written in a conversation that Twitch has not accepted yet, or refused. */
+    val outgoingWhispers = c.whisperOutbox.whispers
+
+    /**
+     * Sends the whisper written to [login] and empties the input; it shows in the conversation
+     * while it is sent. False without an account to send it as.
+     */
+    fun sendWhisper(login: String, userId: String?): Boolean {
+        val account = c.auth.account?.userId ?: return false
+        val typed = whisperDraft.text
+        val text = typed.text.trim()
+        if (text.isEmpty()) return true
+        c.whisperOutbox.send(account, login, userId, text)
+        whisperDraft.sent(account, login, typed)
+        return true
     }
 
-    fun clearConversation(login: String) {
-        viewModelScope.launch { c.whisperInbox.clearConversation(login) }
+    fun retryWhisper(id: String) = c.whisperOutbox.retry(id)
+
+    fun deleteUnsentWhisper(id: String) = c.whisperOutbox.delete(id)
+
+    /** The active account's user id, to tell its whispers being sent from another account's. */
+    val ownUserId: String? get() = c.auth.account?.userId
+
+    /** Puts [text] into the whisper to send it again, with the cursor at its end. */
+    fun reuseInWhisper(text: String) {
+        autocomplete.onWhisperTextChange(TextFieldValue(text, TextRange(text.length)))
+    }
+
+    /** See [me.lesh.chatter.chat.ChatRepository.drawWhispers]. */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>, drawnBefore: Map<String, DrawnWhisper>): Map<String, DrawnWhisper> =
+        c.chat.drawWhispers(whispers, drawnBefore)
+
+    fun markConversationRead(conversation: WhisperConversation) {
+        viewModelScope.launch { c.whisperInbox.markConversationRead(conversation) }
+    }
+
+    fun clearConversation(conversation: WhisperConversation) {
+        viewModelScope.launch { c.whisperInbox.clearConversation(conversation) }
     }
 
     fun markWhispersRead() {

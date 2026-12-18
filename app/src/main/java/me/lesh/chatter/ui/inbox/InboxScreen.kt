@@ -1,6 +1,36 @@
 package me.lesh.chatter.ui.inbox
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import me.lesh.chatter.chat.excerptAround
+import me.lesh.chatter.chat.searchWhispers
+import me.lesh.chatter.chat.WhisperSearchResult
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.text.style.LineBreak
@@ -11,8 +41,9 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import me.lesh.chatter.chat.WhisperConversation
+import me.lesh.chatter.chat.WhisperPartner
+import me.lesh.chatter.chat.conversationWith
 import me.lesh.chatter.chat.isDefaultPicture
-import me.lesh.chatter.chat.whispersWith
 import me.lesh.chatter.ui.FormSheet
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
@@ -63,7 +94,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
@@ -73,7 +103,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -106,11 +138,18 @@ import me.lesh.chatter.util.INBOX_TAB_SAVED
 import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.SavedMessages
+import me.lesh.chatter.chat.DrawnWhisper
+import me.lesh.chatter.ui.chat.NicknameSheet
+import me.lesh.chatter.ui.chat.NoteSheet
+import me.lesh.chatter.ui.chat.PersonCardSheet
 import me.lesh.chatter.ui.chat.rememberChatStyle
 import android.content.ClipData
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.toClipEntry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Mentions, whispers and what the user saved, in three tabs. Unlike the chat buffers this keeps
@@ -122,10 +161,11 @@ fun InboxScreen(
     onOpenMention: (InboxMention) -> Unit,
     /** Gets the channel and id of a saved message, to open its chat there. */
     onOpenSaved: (channel: String, id: String) -> Unit,
+    /** Gets the login of someone whispered with, to open their chat. */
+    onOpenChannel: (login: String) -> Unit,
     onBack: () -> Unit,
 ) {
     val mentions by vm.inboxMentions.collectAsStateWithLifecycle()
-    val whispers by vm.inboxWhispers.collectAsStateWithLifecycle()
     val conversations by vm.whisperConversations.collectAsStateWithLifecycle()
     val mentionUnread by vm.mentionUnread.collectAsStateWithLifecycle()
     val whisperUnread by vm.whisperUnread.collectAsStateWithLifecycle()
@@ -133,12 +173,16 @@ fun InboxScreen(
     val nicknames by vm.nicknames.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val target by vm.whisperTarget.collectAsStateWithLifecycle()
+    val outbox by vm.outgoingWhispers.collectAsStateWithLifecycle()
     val pictures by vm.userPictures.collectAsStateWithLifecycle()
     val snippets by vm.snippets.collectAsStateWithLifecycle()
     val savedMessages by vm.savedMessages.collectAsStateWithLifecycle()
     val channels by vm.channels.collectAsStateWithLifecycle()
     val hiddenEmotes by vm.hiddenEmotes.collectAsStateWithLifecycle()
     val emoteVersion by vm.emoteVersion.collectAsStateWithLifecycle()
+    val globalEmoteVersion by vm.globalEmoteVersion.collectAsStateWithLifecycle()
+    val blockedLogins by vm.blockedLogins.collectAsStateWithLifecycle()
+    val notes by vm.notes.collectAsStateWithLifecycle()
     val powerSave by vm.powerSaveMode.collectAsStateWithLifecycle()
     val saveData by vm.saveData.collectAsStateWithLifecycle()
     // As in the chat: the setting, battery saver and data saving all still the emotes.
@@ -156,7 +200,9 @@ fun InboxScreen(
     // The id of the snippet being changed, or NEW_SNIPPET; saveable, so a turn of the phone keeps
     // the sheet and its draft.
     var snippetSheet by rememberSaveable { mutableStateOf<String?>(null) }
-    val onWhispers = pager.currentPage == INBOX_TAB_WHISPERS
+    // Here rather than on the tab, so the search is still there on return from a conversation it opened.
+    var whisperQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var startingWhisper by rememberSaveable { mutableStateOf(false) }
     // Drawn only while the tab shows, and again once emotes arrive: a channel's lists may still
     // be loading when the inbox opens.
     val onSaved = pager.currentPage == INBOX_TAB_SAVED
@@ -184,12 +230,6 @@ fun InboxScreen(
         vm.requestedInbox.value = null
     }
 
-    // While the whispers are on screen, arriving ones need no notification and the posted ones are
-    // cleared.
-    DisposableEffect(onWhispers) {
-        vm.setWhispersVisible(onWhispers)
-        onDispose { vm.setWhispersVisible(false) }
-    }
 
     val page = target?.let { InboxPage.Chat(it) } ?: InboxPage.Lists
     rememberPredictiveTransition(
@@ -208,15 +248,21 @@ fun InboxScreen(
                 info = info,
                 pictures = pictures,
                 nameOf = nameOf,
+                nicknames = nicknames,
                 ownLogin = vm.ownLogin,
                 imageLoader = vm.imageLoader,
                 snackbar = snackbar,
+                whisperQuery = whisperQuery,
+                onWhisperQuery = { whisperQuery = it },
                 onBack = onBack,
                 onOpenMention = { mention ->
                     vm.markInboxRead(mention)
                     onOpenMention(mention)
                 },
                 onOpenConversation = { vm.openWhisper(it.login, it.userId, it.displayName) },
+                onOpenWhisper = { conversation, whisper -> vm.openWhisper(conversation.login, conversation.userId, conversation.displayName, at = whisper.id) },
+                // Guests cannot whisper, so they get no button to start one.
+                onNewWhisper = { startingWhisper = true }.takeIf { vm.ownLogin.isNotEmpty() },
                 onMarkAllRead = { tab -> if (tab == INBOX_TAB_MENTIONS) vm.markInboxRead() else vm.markWhispersRead() },
                 onClear = { tab -> clearing = tab },
                 savedTab = {
@@ -247,27 +293,107 @@ fun InboxScreen(
             )
             is InboxPage.Chat -> {
                 val with = shown.target
-                val messages = whispersWith(whispers, with.login)
-                val conversation = conversations.firstOrNull { it.login == with.login }
+                val conversation = remember(conversations, with) { conversations.conversationWith(with.login, with.userId) }
+                val login = conversation?.login ?: with.login
+                val partner = WhisperPartner(login, conversation?.userId ?: with.userId)
+                // The conversation leaving after another one opened must not clear that one.
+                DisposableEffect(partner) {
+                    vm.showingWhisperConversation(partner)
+                    onDispose { vm.leftWhisperConversation(partner) }
+                }
+                // A conversation started by name has no row that asked for the picture yet.
+                LaunchedEffect(login) { vm.requestPictures(listOf(login)) }
+                val jump by vm.requestedWhisper.collectAsStateWithLifecycle()
                 // Read as they arrive while the conversation is open.
-                LaunchedEffect(with.login, messages.firstOrNull()?.id) { vm.markConversationRead(with.login) }
+                LaunchedEffect(conversation?.latest?.id) { conversation?.takeIf { it.unread > 0 }?.let(vm::markConversationRead) }
+                val whispers = conversation?.whispers.orEmpty()
+                // One Twitch accepted is the inbox's from then on, under the same id.
+                val unsent = remember(outbox, whispers, partner) {
+                    if (outbox.isEmpty()) emptyList()
+                    else {
+                        val kept = whispers.mapTo(HashSet()) { it.id }
+                        outbox.filter { it.owner == vm.ownUserId && it.isTo(partner) && it.id !in kept }
+                    }
+                }
+                val shown = remember(unsent, whispers) {
+                    if (unsent.isEmpty()) whispers
+                    else (unsent.map { it.asInboxWhisper() } + whispers).sortedByDescending { it.timestamp }
+                }
+                // What is new or changed is drawn, and all again once the emotes a whisper can show
+                // change. A channel's emotes are not among them.
+                var drawn by remember { mutableStateOf(emptyMap<String, DrawnWhisper>()) }
+                var drawnWith by remember { mutableIntStateOf(-1) }
+                LaunchedEffect(shown, globalEmoteVersion) {
+                    drawn = vm.drawWhispers(shown, drawnBefore = if (drawnWith == globalEmoteVersion) drawn else emptyMap())
+                    drawnWith = globalEmoteVersion
+                }
+                val displayName = conversation?.displayName ?: with.displayName
+                val name = nameOf(login, displayName)
+                var cardOpen by rememberSaveable(login) { mutableStateOf(false) }
+                var nicknaming by rememberSaveable(login) { mutableStateOf(false) }
+                var noting by rememberSaveable(login) { mutableStateOf(false) }
                 WhisperChat(
-                    name = nameOf(with.login, conversation?.displayName ?: with.displayName),
-                    nameColor = readableNameColor(conversation?.color, with.login, isAppInDarkTheme()),
-                    pictureUrl = pictures[with.login],
-                    imageLoader = vm.imageLoader,
-                    messages = messages,
+                    name = name,
+                    ownName = vm.ownDisplayName,
+                    nameColor = readableNameColor(conversation?.color, login, isAppInDarkTheme()),
+                    pictureUrl = pictures[login],
+                    imageLoader = savedLoader,
+                    messages = shown,
+                    unsent = unsent,
+                    drawn = drawn,
+                    style = style,
                     snackbar = snackbar,
+                    jumpTo = jump,
+                    onJumped = { vm.requestedWhisper.value = null },
                     onBack = vm::closeWhisper,
-                    onSend = { text ->
-                        val result = vm.sendWhisper(with.login, conversation?.userId ?: with.userId, text)
-                        if (result.sent) null else result.message
-                    },
+                    onOpenUser = { cardOpen = true },
                     onDelete = {
-                        vm.clearConversation(with.login)
+                        conversation?.let(vm::clearConversation)
                         vm.closeWhisper()
                     },
-                )
+                    onRetry = vm::retryWhisper,
+                    onDeleteUnsent = vm::deleteUnsentWhisper,
+                ) { background ->
+                    WhisperInput(
+                        vm, login, conversation?.userId ?: with.userId, name, whispers, savedLoader, background, snackbar,
+                    )
+                }
+                if (cardOpen) {
+                    PersonCardSheet(
+                        login = login,
+                        displayName = displayName,
+                        color = conversation?.color,
+                        style = style,
+                        imageLoader = savedLoader,
+                        profile = { vm.profileOf(login) },
+                        blocked = login in blockedLogins,
+                        note = notes[login].orEmpty(),
+                        lastWhisper = whispers.firstOrNull { !it.outgoing }?.text.orEmpty(),
+                        onBlock = vm::setBlocked,
+                        onBlockLogin = vm::blockByLogin,
+                        onNickname = { nicknaming = true },
+                        onNote = { noting = true },
+                        onOpenChannel = { onOpenChannel(login) },
+                        onDismiss = { cardOpen = false },
+                    )
+                }
+                if (nicknaming) {
+                    NicknameSheet(
+                        login = login,
+                        currentNickname = nicknames[login].orEmpty(),
+                        twitchName = displayName,
+                        onSave = { vm.setNickname(login, it) },
+                        onDismiss = { nicknaming = false },
+                    )
+                }
+                if (noting) {
+                    NoteSheet(
+                        login = login,
+                        currentNote = notes[login].orEmpty(),
+                        onSave = { vm.setNote(login, it) },
+                        onDismiss = { noting = false },
+                    )
+                }
             }
         }
     }
@@ -279,6 +405,20 @@ fun InboxScreen(
             onSave = { text -> putSnippet(text, existing?.id, false) },
             onDelete = { existing?.let { vm.removeSnippet(it.id) } },
             onDismiss = { snippetSheet = null },
+        )
+    }
+    if (startingWhisper) {
+        NewWhisperSheet(
+            conversations = conversations,
+            knownChatters = vm::knownChatters,
+            findUser = vm::findUser,
+            pictures = pictures,
+            requestPictures = vm::requestPictures,
+            nameOf = nameOf,
+            nicknames = nicknames,
+            imageLoader = vm.imageLoader,
+            onStart = { vm.openWhisper(it.login, it.userId, it.displayName) },
+            onDismiss = { startingWhisper = false },
         )
     }
     clearing?.let { tab ->
@@ -312,13 +452,23 @@ internal fun InboxContent(
     /** Profile picture URLs by lower-case login. */
     pictures: Map<String, String?>,
     nameOf: (login: String, displayName: String) -> String,
+    /** By lower-case login, for the whisper search. */
+    nicknames: Map<String, String>,
     /** Highlighted in the mentions. */
     ownLogin: String,
     imageLoader: ImageLoader,
     snackbar: SnackbarHostState,
+    /** What the whispers tab is searched for; null while the search is closed, blank shows every conversation. */
+    whisperQuery: String?,
+    /** Gets null to close the search. */
+    onWhisperQuery: (String?) -> Unit,
     onBack: () -> Unit,
     onOpenMention: (InboxMention) -> Unit,
     onOpenConversation: (WhisperConversation) -> Unit,
+    /** Opens a conversation at a whisper the search found. */
+    onOpenWhisper: (WhisperConversation, InboxWhisper) -> Unit,
+    /** Null where no whisper can be sent, as for a guest. */
+    onNewWhisper: (() -> Unit)?,
     /** Gets the tab in front, [INBOX_TAB_MENTIONS] or [INBOX_TAB_WHISPERS]; never [INBOX_TAB_SAVED]. */
     onMarkAllRead: (tab: Int) -> Unit,
     /** Asks to clear the tab in front; nothing is gone until [ClearInboxSheet] is confirmed. */
@@ -340,11 +490,30 @@ internal fun InboxContent(
         else -> false
     }
 
+    // The search covers the tabs, so it only ever belongs to the whispers.
+    val searching = whisperQuery != null && tab == INBOX_TAB_WHISPERS
+    // Back first closes the search, as in a messaging app, before it leaves the inbox.
+    if (searching) {
+        NavigationBackHandler(
+            state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+            onBackCompleted = { onWhisperQuery(null) },
+        )
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = { MessagePillHost(snackbar) },
+        floatingActionButton = {
+            AnimatedVisibility(tab == INBOX_TAB_WHISPERS && !searching && onNewWhisper != null, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                FloatingActionButton(onClick = { onNewWhisper?.invoke() }) {
+                    Icon(Icons.Outlined.Edit, stringResource(R.string.new_whisper))
+                }
+            }
+        },
         topBar = {
-            TopAppBar(
+            if (searching) {
+                WhisperSearchBar(whisperQuery.orEmpty(), onQuery = onWhisperQuery, onClose = { onWhisperQuery(null) })
+            } else TopAppBar(
                 title = { Text(stringResource(R.string.inbox_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -352,6 +521,11 @@ internal fun InboxContent(
                     }
                 },
                 actions = {
+                    if (tab == INBOX_TAB_WHISPERS && conversations.isNotEmpty()) {
+                        IconButton(onClick = { onWhisperQuery("") }) {
+                            Icon(Icons.Default.Search, stringResource(R.string.inbox_whispers_search))
+                        }
+                    }
                     if (hasUnread) {
                         IconButton(onClick = { onMarkAllRead(pager.currentPage) }) {
                             Icon(painterResource(R.drawable.ic_done_all), stringResource(R.string.inbox_mark_all_read))
@@ -368,21 +542,22 @@ internal fun InboxContent(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             // No line under the tabs, like the channel tabs.
-            PrimaryTabRow(selectedTabIndex = pager.currentPage, divider = {}) {
-                InboxTab(R.string.inbox_tab_mentions, mentionUnread, tab == INBOX_TAB_MENTIONS) {
-                    scope.launch { pager.animateScrollToPage(INBOX_TAB_MENTIONS) }
-                }
-                InboxTab(R.string.inbox_tab_whispers, whisperUnread, tab == INBOX_TAB_WHISPERS) {
-                    scope.launch { pager.animateScrollToPage(INBOX_TAB_WHISPERS) }
-                }
-                InboxTab(R.string.inbox_tab_saved, 0, tab == INBOX_TAB_SAVED) {
-                    scope.launch { pager.animateScrollToPage(INBOX_TAB_SAVED) }
-                }
-            }
-            HorizontalPager(pager, Modifier.weight(1f)) { page ->
+            if (!searching) InboxTabs(tab, mentionUnread, whisperUnread, onSelect = { scope.launch { pager.animateScrollToPage(it) } })
+            HorizontalPager(pager, Modifier.weight(1f), userScrollEnabled = !searching) { page ->
                 when (page) {
                     INBOX_TAB_MENTIONS -> MentionList(mentions, info, pictures, nameOf, ownLogin, imageLoader, onOpenMention)
-                    INBOX_TAB_WHISPERS -> ConversationList(conversations, pictures, nameOf, imageLoader, onOpenConversation)
+                    INBOX_TAB_WHISPERS -> ConversationList(
+                        conversations = conversations,
+                        pictures = pictures,
+                        nameOf = nameOf,
+                        nicknames = nicknames,
+                        imageLoader = imageLoader,
+                        query = whisperQuery.orEmpty(),
+                        // Room under the last row, so the button never covers it.
+                        bottomPadding = if (onNewWhisper != null) FAB_CLEARANCE else 24.dp,
+                        onOpen = onOpenConversation,
+                        onOpenWhisper = onOpenWhisper,
+                    )
                     else -> savedTab()
                 }
             }
@@ -404,7 +579,7 @@ internal fun ClearInboxSheet(tab: Int, onConfirm: () -> Unit, onDismiss: () -> U
 }
 
 @Composable
-private fun InboxTab(label: Int, unread: Int, selected: Boolean, onClick: () -> Unit) {
+internal fun InboxTab(label: Int, unread: Int, selected: Boolean, onClick: () -> Unit) {
     Tab(
         selected = selected,
         onClick = onClick,
@@ -489,14 +664,21 @@ private fun MentionList(
     }
 }
 
-/** One row per person, like a messaging app's list of chats. */
+/**
+ * One row per person, like a messaging app's list of chats. While [query] is not blank, the people
+ * and whispers it found take the list's place.
+ */
 @Composable
 private fun ConversationList(
     conversations: List<WhisperConversation>,
     pictures: Map<String, String?>,
     nameOf: (login: String, displayName: String) -> String,
+    nicknames: Map<String, String>,
     imageLoader: ImageLoader,
+    query: String,
+    bottomPadding: Dp,
     onOpen: (WhisperConversation) -> Unit,
+    onOpenWhisper: (WhisperConversation, InboxWhisper) -> Unit,
 ) {
     if (conversations.isEmpty()) {
         Box(Modifier.fillMaxSize()) {
@@ -509,37 +691,190 @@ private fun ConversationList(
         }
         return
     }
-    val dark = isAppInDarkTheme()
-    val you = stringResource(R.string.inbox_you)
-    // Each person once, so day headings would only cut the list into ones and twos.
-    DayList(
-        conversations,
-        { it.latest.timestamp },
-        WhisperConversation::login,
-        byDay = false,
-        footer = { WhisperHistoryNote(Modifier.fillMaxWidth().padding(top = 16.dp)) },
-    ) { conversation ->
-        val name = nameOf(conversation.login, conversation.displayName)
-        val latest = conversation.latest
-        InboxRow(
-            name = name,
-            place = null,
-            text = remember(latest.id, you) {
-                buildAnnotatedString {
-                    if (latest.outgoing) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(you) }
-                        append(": ")
-                    }
-                    append(latest.text)
-                }
-            },
-            timestamp = latest.timestamp,
-            time = shortWhen(latest.timestamp),
-            read = conversation.unread == 0,
-            unreadCount = conversation.unread,
-            avatar = { PersonAvatar(name, readableNameColor(conversation.color, conversation.login, dark), pictures[conversation.login], imageLoader) },
-            onClick = { onOpen(conversation) },
+    val row: @Composable (WhisperConversation) -> Unit = { conversation ->
+        ConversationRow(conversation, pictures, nameOf, imageLoader) { onOpen(conversation) }
+    }
+    if (query.isBlank()) {
+        // Each person once, so day headings would only cut the list into ones and twos.
+        DayList(
+            conversations,
+            { it.latest.timestamp },
+            WhisperConversation::key,
+            byDay = false,
+            bottomPadding = bottomPadding,
+            footer = { WhisperHistoryNote(Modifier.fillMaxWidth().padding(top = 16.dp)) },
+            row = row,
         )
+    } else {
+        WhisperSearchResults(conversations, query, nicknames, pictures, nameOf, imageLoader, bottomPadding, row, onOpenWhisper)
+    }
+}
+
+@Composable
+private fun ConversationRow(
+    conversation: WhisperConversation,
+    pictures: Map<String, String?>,
+    nameOf: (login: String, displayName: String) -> String,
+    imageLoader: ImageLoader,
+    onClick: () -> Unit,
+) {
+    val name = nameOf(conversation.login, conversation.displayName)
+    val latest = conversation.latest
+    val you = stringResource(R.string.inbox_you)
+    InboxRow(
+        name = name,
+        place = null,
+        text = remember(latest.id, you) { withSender(latest, you, AnnotatedString(latest.text)) },
+        timestamp = latest.timestamp,
+        time = shortWhen(latest.timestamp),
+        read = conversation.unread == 0,
+        unreadCount = conversation.unread,
+        avatar = { PersonAvatar(name, readableNameColor(conversation.color, conversation.login, isAppInDarkTheme()), pictures[conversation.login], imageLoader) },
+        onClick = onClick,
+    )
+}
+
+/** [text] after "You: " where the user sent [whisper], as a messaging app's list marks its own. */
+private fun withSender(whisper: InboxWhisper, you: String, text: AnnotatedString): AnnotatedString =
+    if (!whisper.outgoing) text else buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(you) }
+        append(": ")
+        append(text)
+    }
+
+/**
+ * The top bar while the whispers are searched: back closes the search, the field takes the focus
+ * when it opens empty.
+ */
+@Composable
+private fun WhisperSearchBar(query: String, onQuery: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Not on the way back from a conversation the search opened; the keyboard would cover the results.
+    LaunchedEffect(Unit) { if (query.isEmpty()) focus.requestFocus() }
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+            TextField(
+                value = query,
+                onValueChange = onQuery,
+                placeholder = { Text(stringResource(R.string.inbox_whispers_search)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                modifier = Modifier.weight(1f).focusRequester(focus),
+            )
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQuery("") }) { Icon(Icons.Default.Close, stringResource(R.string.settings_search_clear)) }
+            }
+        }
+    }
+}
+
+/**
+ * The people whose name matches [query], then the whispers that contain it, newest first, the
+ * match marked. A whisper opens its conversation scrolled to it.
+ */
+@Composable
+private fun WhisperSearchResults(
+    conversations: List<WhisperConversation>,
+    query: String,
+    nicknames: Map<String, String>,
+    pictures: Map<String, String?>,
+    nameOf: (login: String, displayName: String) -> String,
+    imageLoader: ImageLoader,
+    bottomPadding: Dp,
+    conversationRow: @Composable (WhisperConversation) -> Unit,
+    onOpenWhisper: (WhisperConversation, InboxWhisper) -> Unit,
+) {
+    // Off the main thread, after a pause in typing: one letter is found in thousands of whispers.
+    // The query comes along, so the rows mark what was searched for while the next search waits.
+    val search by produceState<Pair<String, WhisperSearchResult>?>(null, conversations, query, nicknames) {
+        if (value != null) delay(SEARCH_DELAY_MS)
+        value = query to withContext(Dispatchers.Default) { searchWhispers(conversations, query, nicknames) }
+    }
+    val (searched, result) = search ?: return
+    if (result.isEmpty) {
+        Text(
+            stringResource(R.string.inbox_search_none),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 32.dp),
+        )
+        return
+    }
+    val you = stringResource(R.string.inbox_you)
+    val match = SpanStyle(color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+    val dark = isAppInDarkTheme()
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPadding),
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (result.people.isNotEmpty()) {
+            item(key = "people", contentType = "heading") { SectionHeading(stringResource(R.string.inbox_search_conversations)) }
+            tiles(result.people, { "person-" + it.key }, conversationRow)
+        }
+        if (result.whispers.isNotEmpty()) {
+            item(key = "whispers", contentType = "heading") { SectionHeading(stringResource(R.string.inbox_search_whispers)) }
+            tiles(result.whispers, { "whisper-" + it.whisper.id }) { (conversation, whisper) ->
+                val name = nameOf(conversation.login, conversation.displayName)
+                InboxRow(
+                    name = name,
+                    place = null,
+                    text = remember(whisper.id, searched, you, match) {
+                        val excerpt = excerptAround(whisper.text, searched)
+                        withSender(whisper, you, highlightAll(excerpt, searched.trim(), match))
+                    },
+                    timestamp = whisper.timestamp,
+                    time = shortWhen(whisper.timestamp),
+                    // Found, not new: whether it was read shows in the conversation's own row.
+                    read = true,
+                    avatar = { PersonAvatar(name, readableNameColor(conversation.color, conversation.login, dark), pictures[conversation.login], imageLoader) },
+                    onClick = { onOpenWhisper(conversation, whisper) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, top = 20.dp, bottom = 8.dp)
+            .semantics { heading() },
+    )
+}
+
+/** Long enough for a pause in typing; a search of thousands of whispers takes a few milliseconds. */
+private const val SEARCH_DELAY_MS = 150L
+
+/** [text] with every place it contains [query] in [style], case ignored. */
+internal fun highlightAll(text: String, query: String, style: SpanStyle): AnnotatedString {
+    if (query.isEmpty()) return AnnotatedString(text)
+    return buildAnnotatedString {
+        append(text)
+        var at = text.indexOf(query, ignoreCase = true)
+        while (at >= 0) {
+            addStyle(style, at, at + query.length)
+            at = text.indexOf(query, at + query.length, ignoreCase = true)
+        }
     }
 }
 
@@ -554,6 +889,7 @@ private fun <T> DayList(
     timestamp: (T) -> Long,
     key: (T) -> String,
     byDay: Boolean = true,
+    bottomPadding: Dp = 24.dp,
     footer: (@Composable () -> Unit)? = null,
     row: @Composable (T) -> Unit,
 ) {
@@ -564,23 +900,28 @@ private fun <T> DayList(
     }
     val today = LocalDate.now(zone)
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (byDay) 0.dp else 16.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = if (byDay) 0.dp else 16.dp, bottom = bottomPadding),
         modifier = Modifier.fillMaxSize(),
     ) {
         days.forEach { (day, onDay) ->
             if (day != null) stickyHeader(key = "day-$day", contentType = "day") { DayHeading(day, today) }
-            itemsIndexed(onDay, key = { _, entry -> key(entry) }, contentType = { _, _ -> "row" }) { i, entry ->
-                val top = if (i == 0) OUTER_CORNER else INNER_CORNER
-                val bottom = if (i == onDay.lastIndex) OUTER_CORNER else INNER_CORNER
-                Box(
-                    Modifier
-                        .animateItem()
-                        .padding(bottom = if (i == onDay.lastIndex) 0.dp else 2.dp)
-                        .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)),
-                ) { row(entry) }
-            }
+            tiles(onDay, key, row)
         }
         if (footer != null) item(key = "footer", contentType = "footer") { footer() }
+    }
+}
+
+/** [entries] as one block of tiles: strong outer corners, slight ones between. */
+private fun <T> LazyListScope.tiles(entries: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) {
+    itemsIndexed(entries, key = { _, entry -> key(entry) }, contentType = { _, _ -> "row" }) { i, entry ->
+        val top = if (i == 0) OUTER_CORNER else INNER_CORNER
+        val bottom = if (i == entries.lastIndex) OUTER_CORNER else INNER_CORNER
+        Box(
+            Modifier
+                .animateItem()
+                .padding(bottom = if (i == entries.lastIndex) 0.dp else 2.dp)
+                .clip(RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)),
+        ) { row(entry) }
     }
 }
 
@@ -593,10 +934,10 @@ internal fun shortWhen(timestamp: Long): String {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val zone = remember { ZoneId.systemDefault() }
-    val day = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
     val today = LocalDate.now(zone)
     val yesterday = stringResource(R.string.inbox_yesterday)
     return remember(timestamp, today, locale, yesterday) {
+        val day = Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
         val skeleton = when {
             day == today -> return@remember DateFormat.getTimeFormat(context).format(Date(timestamp))
             day == today.minusDays(1) -> return@remember yesterday
@@ -755,7 +1096,7 @@ private fun InboxRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
-    val clock = remember(timestamp) { DateFormat.getTimeFormat(context).format(Date(timestamp)) }
+    val clock = time ?: remember(timestamp) { DateFormat.getTimeFormat(context).format(Date(timestamp)) }
     val unreadTint = when {
         colors.isPureBlack -> UNREAD_TINT_BLACK
         isAppInDarkTheme() -> UNREAD_TINT_DARK
@@ -783,7 +1124,7 @@ private fun InboxRow(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    time ?: clock,
+                    clock,
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp),
@@ -834,6 +1175,9 @@ internal fun highlightName(text: String, login: String, style: SpanStyle): Annot
 }
 
 private val AVATAR_SIZE = 44.dp
+
+/** A floating button's height and margin, and a little air above it. */
+private val FAB_CLEARANCE = 88.dp
 private val CORNER_BADGE_SIZE = 20.dp
 internal val EMPTY_PICTURE_SIZE = 88.dp
 internal val OUTER_CORNER = 24.dp

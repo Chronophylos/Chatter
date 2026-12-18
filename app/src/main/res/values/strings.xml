@@ -622,6 +622,8 @@
     <string name="storage_logs_hint">The last 4 days and 5 crashes</string>
     <string name="storage_saved_messages">Saved messages</string>
     <string name="storage_saved_messages_hint">Up to 500 messages and 100 snippets</string>
+    <string name="storage_whispers">Whispers</string>
+    <string name="storage_whispers_hint">Up to 1,000 per person and 5,000 per account</string>
     <string name="storage_app">App</string>
     <string name="storage_app_hint">Chatter itself</string>
     <string name="storage_clear_cache">Clear cache</string>
@@ -1541,14 +1543,27 @@
     <string name="whisper_history_note">Only messages received while connected</string>
     <string name="whisper_delete">Delete conversation</string>
     <string name="whisper_delete_title">Delete the conversation with %1$s?</string>
+    <string name="whisper_select">Select</string>
+    <string name="whisper_unselect">Deselect</string>
+    <string name="whisper_sending">Sending</string>
+    <string name="whisper_not_sent">Not sent</string>
+    <string name="whisper_try_again">Try again</string>
+    <string name="whisper_unsent_delete">Delete</string>
     <string name="action_whisper">Whisper</string>
     <string name="action_open_on_twitch">Open on Twitch</string>
+    <string name="action_open_channel">Open channel</string>
     <string name="more_options">More options</string>
     <string name="user_avatar">Profile picture of %1$s</string>
     <string name="whisper_error_empty">Nothing to whisper</string>
-    <string name="whisper_error_scope">Chatter needs permission to send whispers. Log out and log in again to allow it.</string>
-    <string name="whisper_error_refused">Twitch refused the whisper: %1$s. Whispers need a verified phone number on your Twitch account</string>
-    <string name="whisper_error_rate">Too many whispers. Try again in a moment</string>
+    <string name="whisper_error_self">You can\'t whisper yourself.</string>
+    <string name="whisper_error_login">Chatter can\'t send whispers with this login. Log out and log in again.</string>
+    <string name="whisper_error_phone">Whispers need a verified phone number on your Twitch account. Add and verify one in Twitch\'s settings under Security and Privacy.</string>
+    <string name="whisper_error_restricted">Your Twitch account can\'t send whispers while it is suspended or restricted.</string>
+    <string name="whisper_error_not_accepted">%1$s doesn\'t accept whispers from you.</string>
+    <string name="whisper_error_gone">%1$s\'s Twitch account is suspended or no longer exists.</string>
+    <string name="whisper_error_blocked_words">Twitch doesn\'t allow some of the words in this whisper.</string>
+    <string name="whisper_error_rate">Too many whispers. Twitch lets you whisper a few times per second and up to 40 different people a day. Try again later.</string>
+    <string name="whisper_error_failed">Couldn\'t send the whisper.</string>
 
     <!-- Inbox -->
     <string name="inbox_title">Inbox</string>
@@ -1589,6 +1604,14 @@
     <string name="inbox_yesterday">Yesterday</string>
     <string name="inbox_whispers_empty">No whispers</string>
     <string name="inbox_whispers_empty_hint">Your private conversations appear here</string>
+    <string name="inbox_whispers_search">Search whispers</string>
+    <string name="inbox_search_none">No results</string>
+    <string name="inbox_search_conversations">Conversations</string>
+    <string name="inbox_search_whispers">Messages</string>
+    <string name="new_whisper">New whisper</string>
+    <string name="new_whisper_name">Username</string>
+    <string name="new_whisper_none_found">No chatter found. Type their exact username.</string>
+    <string name="new_whisper_to">Whisper %1$s</string>
     <string name="inbox_empty">No mentions</string>
     <string name="inbox_empty_hint">Messages with your name or a highlighted word appear here</string>
     <string name="inbox_empty_hint_named">Messages with @%1$s or a highlighted word appear here</string>

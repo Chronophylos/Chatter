@@ -20,9 +20,11 @@ import me.lesh.chatter.auth.AuthState
 import me.lesh.chatter.irc.ConnectionState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -40,6 +42,7 @@ class ChatService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    @OptIn(FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
         try {
@@ -79,10 +82,19 @@ class ChatService : Service() {
                 }
             }
         }
-        scope.launch {
-            container.chat.whisperEvents.collect {
+        // Off the main thread: these ask the system for the notifications and shortcuts it shows.
+        scope.launch(Dispatchers.Default) {
+            container.whisperInbox.arrivals.collect {
                 if (appInFront.value) container.notifier.buzz(ChatNotifier.CHANNEL_WHISPERS)
                 else container.notifier.notifyWhisper(it)
+            }
+        }
+        scope.launch(Dispatchers.Default) {
+            // A moment later, so changes in a row are looked at once: a whisper and its emotes from
+            // IRC, or a whisper and its own notification, which comes first and with its sound.
+            container.whisperInbox.activeConversations.debounce(WHISPER_REFRESH_DELAY_MS).collect { (owner, conversations) ->
+                container.notifier.refreshWhispers()
+                if (owner != null) container.notifier.keepWhisperShortcuts(owner, conversations)
             }
         }
         // Runs while someone is logged in with at least one channel. Logging out keeps the
@@ -144,10 +156,11 @@ class ChatService : Service() {
 
     override fun onDestroy() {
         AppLog.i(TAG, "Stopped listening in the background")
-        // Without the service Android may end the process next, and up to ten minutes of statistics
-        // and a minute of mentions are not saved yet.
+        // Without the service Android may end the process next, and up to ten minutes of statistics,
+        // a minute of mentions and a second of whispers are not saved yet.
         container.stats.saveNow()
         container.inbox.saveNow()
+        container.whisperInbox.saveNow()
         // Stopped on purpose: later process ends cost no mentions. A service that could not start
         // was not, so the next restart of the phone tries again.
         if (listening) container.backgroundHealth.setListening(false)
@@ -194,6 +207,8 @@ class ChatService : Service() {
 
         /** At most one notification update and one vibration per channel this often. */
         private const val MENTION_BURST_MS = 1_000L
+
+        private const val WHISPER_REFRESH_DELAY_MS = 300L
 
         /**
          * False when Android refused. It only allows this while the app is in the foreground, and

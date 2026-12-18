@@ -1,5 +1,6 @@
 package me.lesh.chatter.chat
 
+import me.lesh.chatter.eventsub.EventSubEvent
 import me.lesh.chatter.stats.TalkedTo
 import me.lesh.chatter.stats.UsedEmote
 import me.lesh.chatter.emotes.Emote
@@ -19,7 +20,7 @@ import org.junit.Test
 
 /**
  * How the app handles what Twitch sends (bans, deletions, mentions, a channel's first ROOMSTATE),
- * fed with nothing but IRC lines.
+ * fed with IRC lines and the whispers EventSub delivers.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class IncomingMessagesTest {
@@ -63,6 +64,7 @@ class IncomingMessagesTest {
     private val mentionOwners = mutableListOf<String?>()
     private var self = "lukas"
     private val whispered = mutableListOf<Pair<InboxWhisper, Boolean>>()
+    private val whisperEmotes = mutableListOf<InboxWhisper>()
     private val roomsFound = mutableListOf<String>()
     private val refused = mutableListOf<String>()
     private val wrote = mutableListOf<Pair<String, String>>()
@@ -92,6 +94,7 @@ class IncomingMessagesTest {
             mentionOwners += owner
         },
         onWhisper = { whisper, watched -> whispered += whisper to watched },
+        onWhisperEmotes = { whisperEmotes += it },
         onRoomFound = { roomsFound += it },
         onRefused = { channel, echoId -> refused += "$channel/$echoId" },
         onWrote = { userId, channelId -> wrote += userId to channelId },
@@ -711,15 +714,35 @@ class IncomingMessagesTest {
     // ---- whispers ------------------------------------------------------------------------------------
 
     @Test
-    fun aWhisperIsReadAlreadyWhenItsTabIsInFront() = runTest(dispatcher) {
+    fun aWhisperIsReadAlreadyOnlyWhenItsConversationIsOpen() = runTest(dispatcher) {
         windows.setVisible(window, visible = true, channels = emptySet())
-        windows.whispersVisible.value = true
+        windows.whisperConversation.value = WhisperPartner("someone", "7")
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
-        assertTrue(whispered.single().second)
+        assertTrue(whispered.last().second)
 
-        windows.whispersVisible.value = false
+        incoming.handle(line("@display-name=Other;user-id=8 :other!other@other.tmi.twitch.tv WHISPER lukas :hi"))
+        assertFalse("someone else's whisper", whispered.last().second)
+
+        windows.setVisible(window, visible = false, channels = emptySet())
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :again"))
-        assertFalse(whispered.last().second)
+        assertFalse("the app is in the background", whispered.last().second)
+
+        windows.setVisible(window, visible = true, channels = emptySet())
+        windows.whisperConversation.value = null
+        incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :still"))
+        assertFalse("only the list is open", whispered.last().second)
+    }
+
+    /** A conversation started by name knows no user id yet. */
+    @Test
+    fun aConversationWithoutAUserIdFindsItsWhispersByLogin() {
+        val partner = WhisperPartner("someone", userId = null)
+        assertTrue(partner.isWith(InboxWhisper(id = "1", login = "Someone", userId = "7", displayName = "Someone", text = "hi", timestamp = 0)))
+        assertFalse(partner.isWith(InboxWhisper(id = "2", login = "other", userId = "8", displayName = "Other", text = "hi", timestamp = 0)))
+        assertTrue(
+            "a renamed person keeps their conversation",
+            WhisperPartner("old", "7").isWith(InboxWhisper(id = "3", login = "new", userId = "7", displayName = "New", text = "hi", timestamp = 0)),
+        )
     }
 
     @Test
@@ -740,6 +763,80 @@ class IncomingMessagesTest {
     fun aMutedWhisperNeverArrives() = runTest(dispatcher) {
         filters = filters.copy(muted = MuteFilter(blocked = setOf("someone")))
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
+        assertEquals(emptyList<Pair<InboxWhisper, Boolean>>(), whispered)
+    }
+
+    private fun whispered(text: String, to: String = "1", id: String = text) =
+        EventSubEvent.Whispered(id, fromUserId = "7", fromLogin = "someone", fromDisplayName = "Someone", toUserId = to, text = text)
+
+    @Test
+    fun aWhisperThatCameBothWaysArrivesOnce() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.whisperFromEventSub("1", whispered("twice"))
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :twice"))
+        advanceUntilIdle()
+        assertEquals(listOf("twice"), whispered.map { it.first.text })
+        assertEquals(1, buffers.whispersIn("forsen").size)
+
+        incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER Second :twice"))
+        assertEquals("the same text to another account is its own whisper", listOf("1", "2"), whispered.map { it.first.owner })
+    }
+
+    @Test
+    fun ircsCopyComingSecondBringsTheEmotesEventSubLacks() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.whisperFromEventSub("1", whispered("Kappa hi", id = "es-1"))
+        advanceUntilIdle()
+        assertTrue(buffers.whispersIn("forsen").single().segments.none { it is Segment.EmoteSeg })
+
+        incoming.handle(line("@emotes=25:0-4;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :Kappa hi"))
+        advanceUntilIdle()
+        assertEquals(1, whispered.size)
+        val later = whisperEmotes.single()
+        assertEquals("es-1", later.id)
+        assertEquals("1", later.owner)
+        assertEquals("25:0-4", later.emotes)
+        val shown = buffers.whispersIn("forsen").single()
+        shown.body.prepare()
+        assertEquals("25", (shown.segments.first() as Segment.EmoteSeg).emote.id)
+    }
+
+    @Test
+    fun ircsCopyComingFirstKeepsItsEmotes() = runTest(dispatcher) {
+        incoming.handle(line("@emotes=25:0-4;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :Kappa hi"))
+        incoming.whisperFromEventSub("1", whispered("Kappa hi"))
+        assertEquals("25:0-4", whispered.single().first.emotes)
+        assertTrue(whisperEmotes.isEmpty())
+    }
+
+    @Test
+    fun aWhisperOverEventSubBelongsToTheSessionsAccount() = runTest(dispatcher) {
+        incoming.whisperFromEventSub("2", whispered("hi", to = "2"))
+        val (whisper, watched) = whispered.single()
+        assertEquals(InboxWhisper("hi", "someone", "7", "Someone", "hi", whisper.timestamp, owner = "2"), whisper)
+        assertFalse(watched)
+    }
+
+    @Test
+    fun aWhisperTheUserSentIsNotReceivedOverEventSub() = runTest(dispatcher) {
+        incoming.whisperFromEventSub("1", whispered("sent by me", to = "7"))
+        assertEquals(emptyList<Pair<InboxWhisper, Boolean>>(), whispered)
+    }
+
+    @Test
+    fun aWhisperOverEventSubTakesTheColorTheSenderChatsIn() = watching("forsen") {
+        buffers.open("forsen")
+        incoming.handle(line("@id=c1;color=#00FF00;display-name=Someone :someone!someone@someone.tmi.twitch.tv PRIVMSG #forsen :hello chat"))
+        incoming.whisperFromEventSub("1", whispered("hello"))
+        advanceUntilIdle()
+        assertEquals(0xFF00FF00.toInt(), whispered.single().first.color)
+        assertEquals("it shows in the chat as well", 1, buffers.whispersIn("forsen").size)
+    }
+
+    @Test
+    fun aMutedWhisperOverEventSubNeverArrives() = runTest(dispatcher) {
+        filters = filters.copy(muted = MuteFilter(blocked = setOf("someone")))
+        incoming.whisperFromEventSub("1", whispered("hello"))
         assertEquals(emptyList<Pair<InboxWhisper, Boolean>>(), whispered)
     }
 
@@ -786,7 +883,7 @@ class IncomingMessagesTest {
     fun aWhisperSentShowsAsFromTheUser() = watching("forsen") {
         buffers.open("forsen")
         incoming.handle(privmsg("Someone", "hi"))
-        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", userId = "7", displayName = "someone", text = "hey", timestamp = 0))
+        incoming.sentWhisper("1", InboxWhisper(id = "sent-a", login = "someone", userId = "7", displayName = "someone", text = "hey", timestamp = 0))
         advanceUntilIdle()
 
         val sent = buffers.messages("forsen").value.last()
@@ -800,7 +897,7 @@ class IncomingMessagesTest {
     @Test
     fun aWhisperSentAsAnAccountNoLongerActiveStaysOutOfTheChat() = watching("forsen") {
         buffers.open("forsen")
-        incoming.sentWhisper("2", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "hey", timestamp = 0))
+        incoming.sentWhisper("2", InboxWhisper(id = "sent-b", login = "someone", displayName = "someone", text = "hey", timestamp = 0))
         advanceUntilIdle()
         assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
     }
@@ -856,13 +953,29 @@ class IncomingMessagesTest {
         assertEquals("lukas", shown[2].login)
     }
 
+    /** A sent whisper has the same id in the chat as in the inbox, so the same text twice stays twice. */
+    @Test
+    fun sentWhispersComeBackByIdNotByText() = watching("forsen") {
+        buffers.open("forsen")
+        buffers.merge("forsen", listOf(privmsg("someone", "first").let { builder.build(it, "lukas", null, MentionMatcher("", emptyList()), historical = true)!!.copy(timestamp = 1_000) }))
+        incoming.sentWhisper("1", stored("sent-live", "ok", 0, outgoing = true))
+        advanceUntilIdle()
+
+        incoming.restoreWhispers(
+            "forsen",
+            listOf(stored("sent-live", "ok", clock, outgoing = true), stored("sent-earlier", "ok", 2_000, outgoing = true)),
+        )
+        advanceUntilIdle()
+        assertEquals(listOf("first", "ok", "ok"), buffers.messages("forsen").value.map { it.text })
+    }
+
     @Test
     fun whispersStayOutOfTheChatWhenTurnedOffOrForAnotherAccount() = watching("forsen") {
         buffers.open("forsen")
         incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER Second :for the other account"))
         filters = filters.copy(whispersInChat = false)
         incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :turned off"))
-        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "turned off too", timestamp = 0))
+        incoming.sentWhisper("1", InboxWhisper(id = "sent-c", login = "someone", displayName = "someone", text = "turned off too", timestamp = 0))
         advanceUntilIdle()
         assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
         assertEquals("the inbox still gets both", 2, whispered.size)

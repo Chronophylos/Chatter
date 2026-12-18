@@ -6,6 +6,7 @@ import me.lesh.chatter.chat.ChatWindows
 import me.lesh.chatter.chat.Rooms
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -15,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Keeps [client] subscribed to what [EventSubPlan] says the active account needs, as channels are
- * joined, looked at and roles change.
+ * joined, looked at and roles change. Nothing while the chat connection is closed on purpose.
  */
 class EventSubFeeds(
     private val client: EventSubClient,
@@ -24,6 +25,11 @@ class EventSubFeeds(
     private val windows: ChatWindows,
     /** Which joined channels go first; see [me.lesh.chatter.chat.ChatRepository.priority]. */
     private val priority: (channel: String) -> Int,
+    /**
+     * False while the chat connection is meant to be closed: by the user, or without channels. The
+     * whisper subscription would otherwise keep a socket open with the chat closed.
+     */
+    private val chatOpen: Flow<Boolean>,
     private val scope: CoroutineScope,
 ) {
     private data class Login(val userId: String, val scopes: Set<String>?)
@@ -39,8 +45,9 @@ class EventSubFeeds(
         val visited = windows.watched.scan(emptyList<String>()) { recent, shown ->
             (shown.toList() + (recent - shown)).take(EventSubPlan.MAX_VISITED)
         }
-        combine(login, rooms.moderated, visited, rooms.ready) { account, moderated, recent, joined ->
+        combine(login, rooms.moderated, visited, rooms.ready, chatOpen) { account, moderated, recent, joined, open ->
             account?.let {
+                if (!open) return@let it.userId to emptyList()
                 it.userId to EventSubPlan.subscriptions(
                     userId = it.userId,
                     scopes = it.scopes,

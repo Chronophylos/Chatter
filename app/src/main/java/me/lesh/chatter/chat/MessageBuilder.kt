@@ -162,9 +162,10 @@ class MessageBuilder(
     )
 
     /**
-     * A whisper shown in [channel]'s chat, drawn with that channel's emotes. The whisper's own
-     * emote positions are not kept, so a Twitch emote only shows when the user has it too.
-     * [id] is also the shared id: every open channel gets a copy, and a combined chat shows one.
+     * A whisper shown in [channel]'s chat, drawn with that channel's emotes. Without [emotesTag], as
+     * for a sent whisper or one EventSub brought, a Twitch emote only shows when the user has it too;
+     * see [guessesTwitchEmotes]. [id] is also the shared id: every open channel gets a copy, and a
+     * combined chat shows one.
      */
     fun buildWhisper(
         channel: String,
@@ -175,6 +176,7 @@ class MessageBuilder(
         userId: String?,
         color: Int?,
         text: String,
+        emotesTag: String?,
         timestamp: Long,
         whisper: WhisperLine,
         historical: Boolean = false,
@@ -187,7 +189,10 @@ class MessageBuilder(
         displayName = displayName,
         color = color,
         body = MessageBody.from(
-            DeferredBody(channel, text, emotesTag = null, badgesTag = null, userId = userId, channelId = channelId, ownMessage = true),
+            DeferredBody(
+                channel, text, emotesTag = emotesTag, badgesTag = null, userId = userId, channelId = channelId,
+                ownMessage = guessesTwitchEmotes(emotesTag, whisper.outgoing),
+            ),
         ),
         text = text,
         isOwn = whisper.outgoing,
@@ -195,6 +200,20 @@ class MessageBuilder(
         sharedId = id,
         whisper = whisper,
     )
+
+    /**
+     * A whisper's text in its conversation. It belongs to no channel, so of 7TV, BTTV and FFZ only
+     * the global emotes show; Twitch's come from [emotesTag], as in [buildWhisper].
+     */
+    fun whisperSegments(text: String, emotesTag: String?, outgoing: Boolean): List<Segment> =
+        segments(channel = "", text, twitchEmotes(text, emotesTag), channelId = null, ownMessage = guessesTwitchEmotes(emotesTag, outgoing))
+
+    /**
+     * Whether a whisper's words are looked up among the Twitch emotes the user has: always for the
+     * user's own, and for one that came without positions, where an emote the user has is the
+     * sender's too more often than not.
+     */
+    private fun guessesTwitchEmotes(emotesTag: String?, outgoing: Boolean) = outgoing || emotesTag == null
 
     /**
      * The drawing part of a message, built on first use. Keeps only the tag values it needs instead

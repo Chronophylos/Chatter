@@ -1,0 +1,1 @@
+patch: Say why a whisper was not sent, e.g. a missing phone number or a person who does not take whispers from you

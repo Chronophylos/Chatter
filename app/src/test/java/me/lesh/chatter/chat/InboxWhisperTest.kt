@@ -38,6 +38,13 @@ class InboxWhisperTest {
     }
 
     @Test
+    fun keepsTheEmotePositions() {
+        val w = whisper("@emotes=25:0-4;user-id=12 :friend!friend@friend.tmi.twitch.tv WHISPER lukas :Kappa hi")!!
+        assertEquals("25:0-4", w.emotes)
+        assertNull("an empty tag is none", whisper("@emotes= :friend!friend@friend.tmi.twitch.tv WHISPER lukas :hi")!!.emotes)
+    }
+
+    @Test
     fun ignoresALineWithoutText() {
         assertNull(whisper(":friend!friend@friend.tmi.twitch.tv WHISPER lukas"))
     }

@@ -39,7 +39,7 @@ class ChatterApp : Application(), SingletonImageLoader.Factory {
 
     /**
      * Android may end the process next. Background stats and mentions are saved only every few
-     * minutes, so save them now.
+     * minutes and whispers a moment after they change, so save them now.
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -47,6 +47,7 @@ class ChatterApp : Application(), SingletonImageLoader.Factory {
             AppLog.flushNow()
             container.stats.saveNow()
             container.inbox.saveNow()
+            container.whisperInbox.saveNow()
         }
     }
 

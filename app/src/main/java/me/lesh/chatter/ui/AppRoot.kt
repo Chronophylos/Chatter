@@ -103,6 +103,7 @@ fun AppRoot(vm: MainViewModel) {
         when (link) {
             is DevLink.Chat -> link.channel?.let { vm.requestedChannel.value = it }
             is DevLink.Inbox -> vm.requestedInbox.value = link.tab
+            is DevLink.Whisper -> vm.openWhisper(link.login, userId = null, displayName = null)
             is DevLink.ChannelPage, is DevLink.ModActivity, is DevLink.Chatters,
             is DevLink.UnbanRequests -> Unit
             // The settings open on the link's page and clear it then.
@@ -226,6 +227,10 @@ fun AppRoot(vm: MainViewModel) {
                         },
                         onOpenSaved = { channel, id ->
                             vm.openMessage(channel, id)
+                            showInbox = false
+                        },
+                        onOpenChannel = { login ->
+                            vm.addChannel(login)
                             showInbox = false
                         },
                         onBack = toChat,

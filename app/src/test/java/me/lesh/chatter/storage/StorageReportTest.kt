@@ -7,12 +7,12 @@ import org.junit.Test
 class StorageReportTest {
     private val report = StorageReport(
         images = 100, emoteLists = 20, botCommands = 3, sevenTvNames = 2,
-        saved = 50, logs = 15, savedMessages = 5, app = 1_000,
+        saved = 50, logs = 15, savedMessages = 5, whispers = 10, app = 1_000,
     )
 
     @Test
-    fun `counts the log and the saved messages once`() {
-        assertEquals(30L, report.otherSaved)
+    fun `counts the log, the saved messages and the whispers once`() {
+        assertEquals(20L, report.otherSaved)
         assertEquals(1_175L, report.total)
     }
 

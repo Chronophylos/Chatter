@@ -202,10 +202,10 @@ import androidx.compose.ui.geometry.Size
  * [onCoveredHeight] gets the input's height without the reply, which floats over the chat instead
  * of pushing it up.
  *
- * Twitch's limits are shown before sending: remaining characters for long messages, or for every
- * message with [alwaysCountCharacters], slow mode ([slowWait]) as seconds on the send button with a
- * ring around it running out, and a [restriction] instead of the placeholder. A
- * timeout ([penalty]) counts down there too and turns sending off until it ends; a ban only says
+ * Twitch's limits are shown before sending: remaining characters as the text nears [maxLength], or
+ * for every message with [alwaysCountCharacters], slow mode ([slowWait]) as seconds on the send
+ * button with a ring around it running out, and a [restriction] instead of the placeholder, which
+ * is [hint] if given. A timeout ([penalty]) counts down there too and turns sending off until it ends; a ban only says
  * so, since Twitch does not announce when it is lifted and a message is the only way to find out.
  * Both count down by [clock], which a preview fixes so it draws alike every time.
  *
@@ -286,6 +286,8 @@ fun InputBar(
     draftShown: Int = 0,
     connected: Boolean = true,
     sending: Boolean = false,
+    maxLength: Int = SendLimits.MAX_LENGTH,
+    hint: String? = null,
     clock: () -> Long = System::currentTimeMillis,
 ) {
     val stripe = buildStripe && BuildStripe.offered
@@ -323,7 +325,7 @@ fun InputBar(
         }
     }
     val length = remember(value.text, attachedLength) { SendLimits.length(value.text) + attachedLength }
-    val tooLong = length > SendLimits.MAX_LENGTH
+    val tooLong = length > maxLength
     val canSend = enabled && (value.text.isNotBlank() || attachedLength > 0) && !tooLong && waitLeft == 0 && timeoutLeft == 0L
     val plannedTime = sendLater?.plannedTime
     val planning = plannedTime != null
@@ -694,7 +696,7 @@ fun InputBar(
                         penalty == Penalty.Banned -> stringResource(R.string.input_hint_banned)
                         restriction != null -> stringResource(restriction.hint)
                         choosing -> stringResource(R.string.input_hint_in, channelInfo[sendChannel]?.displayName ?: sendChannel)
-                        else -> stringResource(R.string.input_hint)
+                        else -> hint ?: stringResource(R.string.input_hint)
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -706,7 +708,7 @@ fun InputBar(
                 panels.toggle()
             }
             val showsTimeout = timeoutLeft > 0 && value.text.isNotEmpty()
-            val showsCounter = length >= if (alwaysCountCharacters) 1 else SendLimits.COUNTER_FROM
+            val showsCounter = length >= if (alwaysCountCharacters) 1 else SendLimits.counterFrom(maxLength)
             val trailing: (@Composable () -> Unit)? = if (!offersMenu && !showsTimeout && !showsCounter) null else {
                 {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -719,7 +721,7 @@ fun InputBar(
                                 modifier = Modifier.padding(end = if (offersMenu) 0.dp else 12.dp),
                             )
                         } else if (showsCounter) {
-                            val left = SendLimits.MAX_LENGTH - length
+                            val left = maxLength - length
                             val said = if (tooLong) pluralStringResource(R.plurals.characters_too_many, -left, -left)
                             else pluralStringResource(R.plurals.characters_left, left, left)
                             Text(

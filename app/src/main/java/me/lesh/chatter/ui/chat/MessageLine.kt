@@ -249,6 +249,17 @@ internal fun buildQuote(template: String, quote: List<Segment>, fallback: String
     return BuiltLine(text, inline)
 }
 
+/**
+ * [segments] alone, without a name in front, for text that is not a chat line; see [MessageText].
+ * [plainLinks]: links carry their URL under [URL_TAG] as in a [buildLine] built to be selected.
+ */
+internal fun buildBody(segments: List<Segment>, style: ChatStyle, plainLinks: Boolean = false): BuiltLine {
+    val inline = HashMap<String, InlineData>()
+    // Hidden in no channel: only emotes hidden everywhere stay words.
+    val text = buildAnnotatedString { appendSegments(segments, inline, style, channel = "", selectable = plainLinks) }
+    return BuiltLine(text, inline)
+}
+
 /** Placeholder for the answered message in the reply template; never part of a message. */
 internal const val QUOTE_MARK = "\uE000"
 

@@ -1,0 +1,1 @@
+patch: Remove only the notification of the whisper conversation you open, not those of everyone else

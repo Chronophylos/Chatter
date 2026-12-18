@@ -86,6 +86,7 @@ internal fun StorageGroup(report: StorageReport?, clearing: Boolean, onClear: ()
         item { SizeRow(R.string.storage_saved, stringResource(R.string.storage_saved_hint), report?.otherSaved, total) }
         item { SizeRow(R.string.storage_logs, stringResource(R.string.storage_logs_hint), report?.logs, total) }
         item { SizeRow(R.string.storage_saved_messages, stringResource(R.string.storage_saved_messages_hint), report?.savedMessages, total) }
+        item { SizeRow(R.string.storage_whispers, stringResource(R.string.storage_whispers_hint), report?.whispers, total) }
         item { SizeRow(R.string.storage_app, stringResource(R.string.storage_app_hint), report?.app, total) }
     }
 }

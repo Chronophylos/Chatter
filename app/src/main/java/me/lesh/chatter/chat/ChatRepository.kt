@@ -193,6 +193,7 @@ class ChatRepository(
         accountOf = { login -> auth.accounts.value.firstOrNull { it.login.equals(login, ignoreCase = true) }?.userId },
         onMention = ::onMention,
         onWhisper = ::onWhisper,
+        onWhisperEmotes = { _whispers.trySend(WhisperForInbox(it, emotesOnly = true)) },
         onRoomFound = { channelId -> loadEmotesAndBadges(channelId) },
         sharedChats = sharedChats,
         onSharedChatStarted = { channel -> scope.launch { loadSharedChat(channel) } },
@@ -257,17 +258,14 @@ class ChatRepository(
      */
     val inboxMentions: Flow<MentionEvent> = _inboxMentions.receiveAsFlow()
 
-    private val _whispers = Channel<InboxWhisper>(Channel.UNLIMITED)
+    private val _whispers = Channel<WhisperForInbox>(Channel.UNLIMITED)
     /**
      * Whispers, each with the account it was sent to as [InboxWhisper.owner], for the inbox, which
-     * is their one collector. Twitch only delivers them to tokens with `whispers:read`, which older
-     * logins lack.
+     * is their one collector. They come over EventSub with `user:read:whispers` and over IRC with
+     * `whispers:read`; older logins lack the first. One may come again, with the emotes only IRC's
+     * copy carries. One channel for both, so the emotes never come before their whisper.
      */
-    val whispers: Flow<InboxWhisper> = _whispers.receiveAsFlow()
-
-    private val _whisperEvents = MutableSharedFlow<InboxWhisper>(extraBufferCapacity = 16)
-    /** Whispers that arrived while the whisper tab was not open, for the notification. */
-    val whisperEvents: SharedFlow<InboxWhisper> = _whisperEvents
+    val whispers: Flow<WhisperForInbox> = _whispers.receiveAsFlow()
 
     private val _connectionStatus = MutableStateFlow<ChatStatus?>(null)
     /** Set while not connected, and after a reconnect until the history has filled the gap. */
@@ -525,6 +523,22 @@ class ChatRepository(
         }
     }
 
+    /**
+     * The text of each of [whispers] by its id, drawn with emotes; see [MessageBuilder.whisperSegments].
+     * One in [drawnBefore] drawn from the same text and emotes is kept, so a new whisper draws only
+     * itself and the bubbles on screen keep their segments.
+     */
+    suspend fun drawWhispers(whispers: List<InboxWhisper>, drawnBefore: Map<String, DrawnWhisper>): Map<String, DrawnWhisper> =
+        withContext(worker) {
+            whispers.associate { whisper ->
+                whisper.id to (drawnBefore[whisper.id]?.takeIf { it.isOf(whisper) } ?: run {
+                    // As in drawSaved: up to a thousand rows, and the chat takes its turn between them.
+                    yield()
+                    DrawnWhisper(whisper.text, whisper.emotes, whisper.outgoing, builder.whisperSegments(whisper.text, whisper.emotes, whisper.outgoing))
+                })
+            }
+        }
+
     /** The newest messages in memory across all channels, oldest first, for trying a rule on. */
     suspend fun newestMessages(limit: Int): List<ChatItem> = buffers.newest(limit)
 
@@ -533,6 +547,16 @@ class ChatRepository(
     /** Display names of recently active chatters, most recent first. */
     suspend fun chatters(channel: String): List<String> = withContext(worker) {
         chatterRegistry.names(channel)
+    }
+
+    /** [chatters] of every open channel, each name once. */
+    suspend fun chattersEverywhere(): List<String> = withContext(worker) {
+        buffers.channels().flatMap { chatterRegistry.names(it) }.distinctBy { it.lowercase() }
+    }
+
+    /** [ChatterRegistry.people] of every open channel, each person once. */
+    suspend fun knownChatters(): List<KnownChatter> = withContext(worker) {
+        buffers.channels().flatMap { chatterRegistry.people(it) }.distinctBy { it.login }
     }
 
     /** See [OutgoingMessages.send]. */
@@ -958,9 +982,12 @@ class ChatRepository(
     }
 
     private fun onEvent(delivery: EventSubDelivery) {
+        val event = delivery.event
+        // Like one over IRC, a whisper that arrives just before an account switch still goes to its inbox.
+        if (event is EventSubEvent.Whispered) return incoming.whisperFromEventSub(delivery.owner, event)
         // Delivered just before an account switch.
         if (delivery.owner != auth.account?.userId) return
-        when (val event = delivery.event) {
+        when (event) {
             is EventSubEvent.AutoModHeld -> {
                 autoMod.onHeld(event, delivery.owner)
                 scope.launch(worker) {
@@ -991,6 +1018,7 @@ class ChatRepository(
                 change.title?.let { system(channel, context.getString(R.string.channel_new_title, it)) }
                 change.category?.let { system(channel, context.getString(R.string.channel_new_category, it)) }
             }
+            is EventSubEvent.Whispered -> Unit
         }
     }
 
@@ -1017,18 +1045,17 @@ class ChatRepository(
         // One still arriving for the previous account goes to its inbox, unread and unannounced:
         // the whisper tab and the notifications are the active account's.
         val active = whisper.owner == auth.account?.userId
-        // Read already if the whisper tab was open, and then no notification.
-        _whispers.trySend(whisper.copy(read = watched && active))
-        if (!watched && active) _whisperEvents.tryEmit(whisper)
+        // Read already if its conversation is open, and then no notification.
+        _whispers.trySend(WhisperForInbox(whisper.copy(read = watched && active), announce = !watched && active))
     }
 
     /**
-     * A whisper the user sent as [owner], shown in the chats too if that is still the active
-     * account. The inbox records it separately.
+     * A whisper the user sent, shown in the chats too if its owner is still the active account.
+     * The inbox records it separately, under the same id.
      */
-    fun showSentWhisper(owner: String, login: String, userId: String?, displayName: String?, text: String) {
-        val whisper = InboxWhisper(id = "", login = login.lowercase(), userId = userId, displayName = displayName ?: login, text = text, timestamp = 0L)
-        scope.launch(worker) { incoming.sentWhisper(owner, whisper) }
+    fun showSentWhisper(sent: SentWhisper) {
+        val whisper = InboxWhisper.from(sent, displayName = sent.displayName ?: sent.login)
+        scope.launch(worker) { incoming.sentWhisper(sent.owner, whisper) }
     }
 
     /** A line of the app's own in the chat; [link] follows the text, and can show as a card. */

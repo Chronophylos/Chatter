@@ -37,17 +37,24 @@ sealed interface Suggestion {
     data class EmojiSuggestion(val emoji: Emoji, val shortcode: String) : Suggestion
 }
 
-/** Ranks and inserts suggestions for chat and picture captions, one search at a time per input. */
+/**
+ * Ranks and inserts suggestions for chat, picture captions and whispers, one search at a time per
+ * input.
+ */
 internal class InputSuggestions(
     private val scope: CoroutineScope,
     private val composer: Composer,
     private val picture: PictureSender,
+    private val whisper: WhisperDraft,
     private val settings: StateFlow<Settings>,
     private val botCommands: BotCommands,
     private val twitchCommands: TwitchCommands,
     private val roleIn: (String) -> ChatRole,
     private val chatters: suspend (String) -> List<String>,
-    private val emotesFor: (String) -> List<Emote>,
+    /** With a null channel the emotes a whisper can show; see [InputEmotes.forChannel]. */
+    private val emotesFor: (String?) -> List<Emote>,
+    /** Names to complete in a whisper, which belongs to no channel. */
+    private val whisperNames: suspend () -> List<String>,
     private val emoji: suspend () -> List<Emoji>,
     private val rememberEmote: (String) -> Unit,
     private val worker: CoroutineDispatcher = Dispatchers.Default,
@@ -62,6 +69,11 @@ internal class InputSuggestions(
     private val sendChannel get() = composer.sendChannel
     private var suggestionJob: Job? = null
     private var pictureSuggestionJob: Job? = null
+    private var whisperSuggestionJob: Job? = null
+
+    /** [whisperNames] and when they were gathered, in [System.nanoTime]. */
+    @Volatile
+    private var whisperNamesKept: Pair<Long, List<String>>? = null
 
     fun onInputChange(value: TextFieldValue) {
         composer.input = value
@@ -117,22 +129,26 @@ internal class InputSuggestions(
         return (hint.choices + names + hint.parameters).distinctBy { it.lowercase() }.map { Suggestion.ArgumentSuggestion(it) }
     }
 
-    /** Without [commands] only emotes, emoji and names: a message going with a picture is never a command. */
-    private suspend fun rank(channel: String, word: Autocomplete.Word, commands: Boolean = true): List<Suggestion> {
+    /**
+     * Without [commands] only emotes, emoji and names: a message going with a picture is never a
+     * command, and neither is a whisper, which has no [channel].
+     */
+    private suspend fun rank(channel: String?, word: Autocomplete.Word, commands: Boolean = true): List<Suggestion> {
+        suspend fun names() = if (channel == null) keptWhisperNames() else chatters(channel)
         // A sign can also start a Twitch smiley like ">(", so without a command the emotes get it.
-        if (commands && word.start == 0 && BotCommands.startsLikeCommand(word.text)) {
+        if (commands && channel != null && word.start == 0 && BotCommands.startsLikeCommand(word.text)) {
             val commands = botCommands.suggest(channel, word.text)
             if (commands.isNotEmpty()) return commands.map { Suggestion.BotCommandSuggestion(it) }
         }
         val shortcode = EmojiCatalog.typedShortcode(word.text)
-        return if (commands && word.start == 0 && word.text.startsWith("/")) {
+        return if (commands && channel != null && word.start == 0 && word.text.startsWith("/")) {
             twitchCommands.suggest(word.text, roleIn(channel)).map { Suggestion.CommandSuggestion(it) }
         } else if (shortcode != null) {
             if (!settings.value.emoteSuggestions) emptyList()
             else EmojiCatalog.search(shortcode, emoji()).map { (emoji, code) -> Suggestion.EmojiSuggestion(emoji, code) }
         } else if (word.text.startsWith("@")) {
             if (!settings.value.userSuggestions) emptyList()
-            else Autocomplete.rankUsers(word.text, chatters(channel)).map { Suggestion.UserSuggestion(it) }
+            else Autocomplete.rankUsers(word.text, names()).map { Suggestion.UserSuggestion(it) }
         } else if (word.text == ":" || word.text == ";") {
             // The Twitch smileys start here, so one character already offers them.
             if (!settings.value.emoteSuggestions) emptyList()
@@ -145,11 +161,21 @@ internal class InputSuggestions(
                 Autocomplete.rankEmotes(word.text, emotesFor(channel)).map { Suggestion.EmoteSuggestion(it) }
             }
             val users = if (!s.userSuggestions) emptyList() else {
-                Autocomplete.rankUsers(word.text, chatters(channel), limit = 15)
+                Autocomplete.rankUsers(word.text, names(), limit = 15)
                     .map { Suggestion.UserSuggestion(it) }
             }
             emotes + users
         } else emptyList()
+    }
+
+    /**
+     * [whisperNames], gathered again only after a few seconds: they are every open channel's
+     * chatters, thousands with a few busy ones, and gathering them holds up the chat.
+     */
+    private suspend fun keptWhisperNames(): List<String> {
+        val kept = whisperNamesKept
+        if (kept != null && System.nanoTime() - kept.first < WHISPER_NAMES_FRESH_NS) return kept.second
+        return whisperNames().also { whisperNamesKept = System.nanoTime() to it }
     }
 
     fun applySuggestion(s: Suggestion) {
@@ -217,4 +243,33 @@ internal class InputSuggestions(
     fun applyPictureSuggestion(s: Suggestion) {
         onPictureTextChange(withSuggestion(picture.text, s) ?: return)
     }
+
+    /** The whisper was typed in; offers emotes it can show, emoji and names, but no commands. */
+    fun onWhisperTextChange(value: TextFieldValue) {
+        whisper.text = value
+        whisperSuggestionJob?.cancel()
+        val word = Autocomplete.currentWord(value.text, value.selection.start)
+        if (word == null) {
+            whisper.suggestions = emptyList()
+            return
+        }
+        whisperSuggestionJob = scope.launch {
+            val ranked = withContext(worker) { rank(null, word) }
+            if (whisper.text == value) whisper.suggestions = ranked
+        }
+    }
+
+    fun applyWhisperSuggestion(s: Suggestion) {
+        onWhisperTextChange(withSuggestion(whisper.text, s) ?: return)
+    }
+
+    /** Puts an emote or emoji into the whisper. */
+    fun insertIntoWhisper(value: String) {
+        val (text, cursor) = Autocomplete.insert(whisper.text.text, whisper.text.selection.start, value)
+        onWhisperTextChange(TextFieldValue(text, TextRange(cursor)))
+        rememberEmote(value)
+    }
 }
+
+/** How long the names gathered for a whisper are used before they are gathered again. */
+private const val WHISPER_NAMES_FRESH_NS = 10_000_000_000L

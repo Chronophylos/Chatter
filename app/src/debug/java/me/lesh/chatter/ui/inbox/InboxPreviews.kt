@@ -4,24 +4,35 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.tooling.preview.Preview
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.intercept.Interceptor
 import coil3.request.SuccessResult
 import me.lesh.chatter.ChatterApp
+import me.lesh.chatter.R
 import me.lesh.chatter.channels.ChannelInfo
 import me.lesh.chatter.chat.InboxMention
 import me.lesh.chatter.chat.InboxWhisper
 import me.lesh.chatter.chat.conversationsOf
-import me.lesh.chatter.chat.whispersWith
+import me.lesh.chatter.chat.conversationWith
 import me.lesh.chatter.settings.ThemeMode
 import me.lesh.chatter.ui.theme.ChatterTheme
 import me.lesh.chatter.ui.theme.readableNameColor
@@ -31,6 +42,7 @@ import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.chat.SavedMessage
 import me.lesh.chatter.chat.Snippet
 import me.lesh.chatter.settings.Settings
+import me.lesh.chatter.ui.chat.InputBar
 import me.lesh.chatter.ui.chat.rememberChatStyle
 
 /*
@@ -44,6 +56,8 @@ import me.lesh.chatter.ui.chat.rememberChatStyle
 @Preview @Composable fun MentionsDark() = SampleInbox(dark = true, tab = INBOX_TAB_MENTIONS)
 @Preview @Composable fun WhispersLight() = SampleInbox(dark = false, tab = INBOX_TAB_WHISPERS)
 @Preview @Composable fun WhispersDark() = SampleInbox(dark = true, tab = INBOX_TAB_WHISPERS)
+@Preview @Composable fun WhisperSearchLight() = SampleInbox(dark = false, tab = INBOX_TAB_WHISPERS, query = "link")
+@Preview @Composable fun WhisperSearchDark() = SampleInbox(dark = true, tab = INBOX_TAB_WHISPERS, query = "mi")
 @Preview @Composable fun EmptyLight() = SampleInbox(dark = false, tab = INBOX_TAB_MENTIONS, empty = true)
 @Preview @Composable fun ClearLight() = SampleInbox(dark = false, tab = INBOX_TAB_MENTIONS, clearing = true)
 @Preview @Composable fun ChatLight() = SampleChat(dark = false)
@@ -70,7 +84,7 @@ private fun SampleTheme(dark: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SampleInbox(dark: Boolean, tab: Int, empty: Boolean = false, clearing: Boolean = false) {
+private fun SampleInbox(dark: Boolean, tab: Int, empty: Boolean = false, clearing: Boolean = false, query: String? = null) {
     val now = remember { System.currentTimeMillis() }
     val mentions = if (empty) emptyList() else sampleMentions(now)
     val whispers = if (empty) emptyList() else sampleWhispers(now)
@@ -84,12 +98,17 @@ private fun SampleInbox(dark: Boolean, tab: Int, empty: Boolean = false, clearin
             info = SampleChannels,
             pictures = SamplePictures,
             nameOf = { _, displayName -> displayName },
+            nicknames = emptyMap(),
             ownLogin = "lesh",
             imageLoader = sampleImageLoader(),
             snackbar = remember { SnackbarHostState() },
+            whisperQuery = query,
+            onWhisperQuery = {},
             onBack = {},
             onOpenMention = {},
             onOpenConversation = {},
+            onOpenWhisper = { _, _ -> },
+            onNewWhisper = {},
             onMarkAllRead = {},
             onClear = {},
             savedTab = {
@@ -116,15 +135,40 @@ private fun SampleChat(dark: Boolean, empty: Boolean = false) {
     SampleTheme(dark) {
         WhisperChat(
             name = "Mila",
+            ownName = "You",
             nameColor = readableNameColor(0xFFFF69B4.toInt(), "mila", dark),
             pictureUrl = SamplePictures["mila"],
             imageLoader = sampleImageLoader(),
-            messages = if (empty) emptyList() else whispersWith(sampleWhispers(now), "mila"),
+            messages = if (empty) emptyList() else conversationsOf(sampleWhispers(now)).conversationWith("mila", null)?.whispers.orEmpty(),
+            unsent = emptyList(),
+            drawn = emptyMap(),
+            style = rememberChatStyle(Settings(), emptyMap()),
             snackbar = remember { SnackbarHostState() },
+            jumpTo = null,
+            onJumped = {},
             onBack = {},
-            onSend = { null },
+            onOpenUser = {},
             onDelete = {},
-        )
+            onRetry = {},
+            onDeleteUnsent = {},
+        ) { background ->
+            InputBar(
+                value = TextFieldValue(""),
+                onValueChange = {},
+                enabled = true,
+                replyTo = null,
+                suggestions = emptyList(),
+                imageLoader = sampleImageLoader(),
+                onSuggestion = {},
+                onCancelReply = null,
+                emotePicker = null,
+                onSend = {},
+                recentlySent = { emptyList() },
+                onReuseSent = {},
+                hint = stringResource(R.string.whisper_reply_title, "Mila"),
+                modifier = Modifier.fillMaxWidth().background(background).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+            )
+        }
     }
 }
 
