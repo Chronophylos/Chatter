@@ -27,6 +27,7 @@ import me.lesh.chatter.channels.ChannelRepository
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.InboxWhisper
 import me.lesh.chatter.chat.MessageKind
+import me.lesh.chatter.chat.WhisperConversation
 import me.lesh.chatter.chat.WhisperPartner
 import me.lesh.chatter.chat.chatterName
 import me.lesh.chatter.net.HelixApi
@@ -46,6 +47,9 @@ import me.lesh.chatter.util.INBOX_TAB_WHISPERS
 import me.lesh.chatter.util.appLaunchIntent
 import me.lesh.chatter.util.channelShortcut
 import me.lesh.chatter.util.channelShortcutId
+import me.lesh.chatter.util.isWhisperShortcut
+import me.lesh.chatter.util.whisperShortcut
+import me.lesh.chatter.util.whisperShortcutId
 import me.lesh.chatter.util.runCatchingCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -58,9 +62,12 @@ import java.util.concurrent.ConcurrentHashMap
  * Notifications: one per channel for mentions, one per person for whispers.
  *
  * A mention notification is a conversation with a long-lived shortcut for its channel, so Android
- * shows it in the conversation section and can float it as a bubble. Whispers get no shortcut:
- * there is no whisper screen for a bubble, and the senders would crowd the channels out of the
- * people space. A whisper notification shows what the inbox keeps; see [notifyWhisper].
+ * shows it in the conversation section and can float it as a bubble. A whisper notification is a
+ * conversation too, with a shortcut for the person ranked after the channels. It leaves the app's
+ * shortcuts with its notification but stays cached with Android, which keeps the person's
+ * conversation settings, until the conversation is deleted. Whispers have no bubble: there is no
+ * whisper screen for one yet. A whisper notification shows what the inbox keeps; see
+ * [notifyWhisper].
  */
 class ChatNotifier(
     private val context: Context,
@@ -95,6 +102,26 @@ class ChatNotifier(
     private val jumpTargets = HashMap<String, String>()
     /** Keeps a whisper notification's update from crossing another's read of the inbox. */
     private val whisperLock = Mutex()
+
+    /**
+     * The whisper shortcuts the app has published, so a refresh need not ask the system for them;
+     * null until read from the system once, since they outlive the process.
+     */
+    @Volatile
+    private var whisperShortcuts: MutableSet<String>? = null
+
+    /** The name and picture each whisper shortcut was pushed with; pushing it unchanged is a call into the system for nothing. */
+    private val whisperShortcutLooks = ConcurrentHashMap<String, Pair<String, IconCompat?>>()
+
+    /** The account and shortcuts [keepWhisperShortcuts] last kept, so it only looks again once a conversation is gone. */
+    @Volatile
+    private var keptWhisperShortcuts: Pair<String, Set<String>>? = null
+
+    /**
+     * Conversations whose new whisper is being announced, as "owner/login". A refresh leaves their
+     * notification to that, so it is posted once, with its sound.
+     */
+    private val announcing = ConcurrentHashMap.newKeySet<String>()
 
     fun createChannels() {
         nm.createNotificationChannel(
@@ -378,9 +405,15 @@ class ChatNotifier(
         AppLog.d(TAG, "Whisper notification")
         val owner = whisper.owner ?: return
         if (!manager.areNotificationsEnabled()) return
-        // Fills the cache for this sender; older lines use what is cached.
-        loadSenderIcons(listOf(whisper.login))
-        postWhisper(owner, WhisperPartner(whisper.login.lowercase(), whisper.userId), alert = true)
+        val announced = "$owner/${whisper.login.lowercase()}"
+        announcing += announced
+        try {
+            // Fills the cache for this sender; older lines use what is cached.
+            loadSenderIcons(listOf(whisper.login))
+            postWhisper(owner, WhisperPartner(whisper.login.lowercase(), whisper.userId), alert = true)
+        } finally {
+            announcing -= announced
+        }
     }
 
     /** Shows an answer [account] sent from the notification; the inbox keeps it already. */
@@ -403,12 +436,61 @@ class ChatNotifier(
      * how opening a conversation removes its notification, and only its own.
      */
     suspend fun refreshWhispers() {
-        for (shown in shownWhispers()) {
-            val extras = shown.notification.extras
+        // Counted from what each update left up: a notification just cancelled can still be listed.
+        val shown = HashSet<String>()
+        for (notification in shownWhispers()) {
+            val extras = notification.notification.extras
             val owner = extras.getString(EXTRA_WHISPER_OWNER)
             val login = extras.getString(EXTRA_WHISPER_PARTNER)
             if (owner == null || login == null) continue
-            postWhisper(owner, WhisperPartner(login, extras.getString(EXTRA_WHISPER_PARTNER_ID)))
+            if ("$owner/$login" in announcing) {
+                notification.notification.shortcutId?.let(shown::add)
+                continue
+            }
+            postWhisper(owner, WhisperPartner(login, extras.getString(EXTRA_WHISPER_PARTNER_ID)))?.let(shown::add)
+        }
+        // Only from the app's shortcuts: Android keeps them cached for the conversation settings.
+        val published = publishedWhisperShortcuts()
+        val gone = published.filter { it !in shown }
+        if (gone.isEmpty()) return
+        runCatching { ShortcutManagerCompat.removeDynamicShortcuts(context, gone) }
+        published -= gone.toSet()
+        gone.forEach(whisperShortcutLooks::remove)
+    }
+
+    /** See [whisperShortcuts]. */
+    private fun publishedWhisperShortcuts(): MutableSet<String> = whisperShortcuts ?: synchronized(this) {
+        whisperShortcuts ?: runCatching { ShortcutManagerCompat.getDynamicShortcuts(context) }.getOrDefault(emptyList())
+            .map { it.id }
+            .filterTo(ConcurrentHashMap.newKeySet<String>()) { isWhisperShortcut(it) }
+            .also { whisperShortcuts = it }
+    }
+
+    /**
+     * Deletes the shortcuts of [owner]'s whisper conversations that are gone from the inbox, and
+     * with them the settings Android keeps for each.
+     */
+    fun keepWhisperShortcuts(owner: String, conversations: List<WhisperConversation>) {
+        val kept = conversations.mapTo(HashSet()) { whisperShortcutId(owner, it.userId ?: it.login) }
+        val before = keptWhisperShortcuts
+        keptWhisperShortcuts = owner to kept
+        // Looked at the first time too: a conversation may have gone while the app was closed.
+        if (before != null && before.first == owner && kept.containsAll(before.second)) return
+        removeWhisperShortcuts { isWhisperShortcut(it, owner) && it !in kept }
+    }
+
+    /** Deletes the whisper shortcuts of accounts removed from the phone. */
+    fun forgetWhisperShortcuts(owners: Set<String>) {
+        removeWhisperShortcuts { id -> owners.any { isWhisperShortcut(id, it) } }
+    }
+
+    private fun removeWhisperShortcuts(stale: (String) -> Boolean) {
+        val all = ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED
+        runCatching {
+            val ids = ShortcutManagerCompat.getShortcuts(context, all).map { it.id }.filter(stale)
+            if (ids.isNotEmpty()) ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+            whisperShortcuts?.removeAll(ids.toSet())
+            ids.forEach(whisperShortcutLooks::remove)
         }
     }
 
@@ -433,15 +515,16 @@ class ChatNotifier(
     /**
      * Shows [owner]'s conversation with [partner] as the inbox holds it. Only [alert] puts up a
      * notification that is not there, so one the user swiped away stays away; an answer's
-     * [failure] stays until the notification goes.
+     * [failure] stays until the notification goes. Returns the shortcut of the notification left
+     * up, or null if none is.
      */
-    private suspend fun postWhisper(owner: String, partner: WhisperPartner, alert: Boolean = false, failure: WhisperFailure? = null) =
+    private suspend fun postWhisper(owner: String, partner: WhisperPartner, alert: Boolean = false, failure: WhisperFailure? = null): String? =
         whisperLock.withLock {
             // One posted without extras has only the login as its tag.
             val shown = shownWhispers().firstOrNull { partner.isShownIn(it.notification.extras) || it.tag == partner.login }
             val tag = shown?.tag ?: partner.userId ?: partner.login
             val before = shown?.notification?.extras
-            if (before == null && !alert) return@withLock
+            if (before == null && !alert) return@withLock null
             val whispers = whispersWith(owner, partner)
             val lines = whisperNotificationLines(whispers)
             synchronized(this) {
@@ -449,15 +532,16 @@ class ChatNotifier(
                 // must not show in another account's notifications, or answer as [owner] there.
                 if (owner != activeAccount() || lines.isEmpty()) {
                     if (before != null) manager.cancel(tag, WHISPER_NOTIFICATION_ID)
-                    return@withLock
+                    return@withLock null
                 }
                 val note = failure ?: before?.let(WhisperFailure::from)
                 val content = lines.joinToString(",") { it.id } + "|" + note?.timestamp
-                if (!alert && before?.getString(EXTRA_WHISPER_CONTENT) == content) return@withLock
+                if (!alert && before?.getString(EXTRA_WHISPER_CONTENT) == content) return@withLock shown?.notification?.shortcutId
                 notifyWhisperConversation(owner, partner, tag, whispers, lines, note, content, alert)
             }
         }
 
+    /** Returns the notification's shortcut, or null if it could not be posted. */
     private fun notifyWhisperConversation(
         owner: String,
         partner: WhisperPartner,
@@ -468,15 +552,24 @@ class ChatNotifier(
         failure: WhisperFailure?,
         content: String,
         alert: Boolean,
-    ) {
+    ): String? {
         // Their newest whisper has their current name.
         val theirs = whispers.firstOrNull { !it.outgoing } ?: whispers.first()
         val login = theirs.login.lowercase()
         val name = chatterName(theirs.displayName, login, settings.value.nameStyle, nicknameOf(login))
         val userId = partner.userId ?: whispers.firstNotNullOfOrNull { it.userId }
+        val shortcutId = whisperShortcutId(owner, userId ?: login)
+        val picture = senderIcons[login]
+        // Again when the name or picture changed since; the picture is one object while cached.
+        val looks = whisperShortcutLooks[shortcutId]
+        if (looks == null || looks.first != name || looks.second !== picture) {
+            runCatching { ShortcutManagerCompat.pushDynamicShortcut(context, whisperShortcut(context, shortcutId, name, login, picture)) }
+            whisperShortcutLooks[shortcutId] = name to picture
+        }
+        publishedWhisperShortcuts() += shortcutId
 
         val me = Person.Builder().setName(context.getString(R.string.notif_me)).build()
-        val sender = Person.Builder().setName(name).setKey(login).setIcon(senderIcons[login]).build()
+        val sender = Person.Builder().setName(name).setKey(login).setIcon(picture).build()
         val style = NotificationCompat.MessagingStyle(me)
         val messages = lines.map {
             // MessagingStyle reads a null person as the user.
@@ -503,6 +596,8 @@ class ChatNotifier(
             .setGroup(GROUP_WHISPERS)
             .setAutoCancel(true)
             .setContentIntent(openWhispersIntent(login))
+            .setShortcutId(shortcutId)
+            .setLocusId(LocusIdCompat(shortcutId))
             .addAction(whisperReplyAction(login, userId, owner))
             // As for mentions: only a new whisper sounds, not the user's answer or a refresh.
             .setOnlyAlertOnce(!alert)
@@ -517,11 +612,13 @@ class ChatNotifier(
                     .build(),
             )
             .build()
-        try {
+        return try {
             // One notification per person, told apart from the mentions, which have no tag.
             manager.notify(tag, WHISPER_NOTIFICATION_ID, notification)
+            shortcutId
         } catch (e: SecurityException) {
             // Permission revoked in the meantime.
+            null
         }
     }
 

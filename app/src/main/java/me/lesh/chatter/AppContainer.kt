@@ -441,6 +441,7 @@ class AppContainer(
             emotes.forgetTwitchUserEmotes(userIds)
             inbox.forget(userIds)
             whisperInbox.forget(userIds)
+            notifier.forgetWhisperShortcuts(userIds)
             sevenTvEditing.forget(userIds)
             settings.forgetOwnSevenTvStyle(userIds)
         }

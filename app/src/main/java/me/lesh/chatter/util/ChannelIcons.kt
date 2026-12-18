@@ -14,6 +14,8 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import me.lesh.chatter.R
 import me.lesh.chatter.channels.ChannelRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -42,7 +44,9 @@ class ChannelIcons(
         // Hardware bitmaps cannot leave the process, and notification icons do.
         val request = ImageRequest.Builder(context).data(url).size(AVATAR_SIZE_PX).allowHardware(false).build()
         val image = (runCatchingCancellable { imageLoader.execute(request) }.getOrNull() as? SuccessResult)?.image
-        return (image as? BitmapImage)?.bitmap?.let { IconCompat.createWithAdaptiveBitmap(fitIntoShape(it)) }
+        val avatar = (image as? BitmapImage)?.bitmap ?: return null
+        // Drawn off the caller's thread, which may be the main one.
+        return IconCompat.createWithAdaptiveBitmap(withContext(Dispatchers.Default) { fitIntoShape(avatar) })
     }
 
     /**

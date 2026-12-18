@@ -9,6 +9,7 @@ import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.decodeStored
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -102,12 +103,22 @@ class WhisperInboxRepository(
      * The active account's whispers, newest first; see [InboxOwners]. Decoded only when they
      * changed: the mentions share the store.
      */
-    val whispers: StateFlow<List<InboxWhisper>> = combine(
+    private val active: StateFlow<Pair<String?, List<InboxWhisper>>> = combine(
         store.data.map { it[WHISPERS] }.distinctUntilChanged().map { decode(it).orEmpty() },
         owner,
     ) { all, me ->
-        if (me == null) emptyList() else all.filter { it.owner == me }
-    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+        me to if (me == null) emptyList() else all.filter { it.owner == me }
+    }.stateIn(scope, SharingStarted.Eagerly, null to emptyList())
+
+    val whispers: StateFlow<List<InboxWhisper>> = active
+        .map { it.second }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * The active account with its conversations. The account comes along, so a list that lags
+     * behind a switch is never taken for the next account's.
+     */
+    val activeConversations: Flow<Pair<String?, List<WhisperConversation>>> = active.map { (me, list) -> me to conversationsOf(list) }
 
     /** One per person, the most recent first. */
     val conversations: StateFlow<List<WhisperConversation>> = whispers

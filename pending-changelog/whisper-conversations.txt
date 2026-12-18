@@ -1,0 +1,1 @@
+minor: Show whisper notifications as conversations, so a person can be made a priority in Android

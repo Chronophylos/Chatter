@@ -65,12 +65,22 @@ const val EXTRA_PROFILING_KEEP_SCREEN_ON = "profiling_keep_screen_on"
 const val EXTRA_PROFILING_LARGE_EMOTES = "profiling_large_emotes"
 
 private const val CHANNEL_PREFIX = "channel:"
+private const val WHISPER_PREFIX = "whisper:"
 private const val INBOX_ID = "inbox"
+/** After every channel and the inbox, of which there are never this many. */
+private const val WHISPER_RANK = 1000
 
 /** Marks a conversation shortcut, which Android needs for bubbles and the share sheet. */
 private const val CONVERSATION_CATEGORY = "android.shortcut.conversation"
 
 fun channelShortcutId(channel: String): String = "$CHANNEL_PREFIX$channel"
+
+/** [owner]'s conversation with [person], their user id or, while that is unknown, their login. */
+fun whisperShortcutId(owner: String, person: String): String = "$WHISPER_PREFIX$owner:$person"
+
+/** Whether [id] is a whisper conversation's shortcut, and [owner]'s if one is given. */
+fun isWhisperShortcut(id: String, owner: String? = null): Boolean =
+    id.startsWith(if (owner == null) WHISPER_PREFIX else "$WHISPER_PREFIX$owner:")
 
 /**
  * Opens the app, on [channel] if given. Goes through the launcher alias instead of MainActivity:
@@ -104,6 +114,25 @@ fun channelShortcut(
     .setIntent(appLaunchIntent(context, channel))
     .build()
 
+/**
+ * A whisper conversation as an Android shortcut, for its notification: Android then lists it with
+ * the conversations, where it can be made a priority. Not a share target, unlike a channel's.
+ */
+fun whisperShortcut(context: Context, id: String, name: String, login: String, picture: IconCompat?): ShortcutInfoCompat =
+    ShortcutInfoCompat.Builder(context, id)
+        .setShortLabel(name)
+        .setLongLabel(name)
+        .setLongLived(true)
+        .setRank(WHISPER_RANK)
+        .setIcon(picture ?: IconCompat.createWithResource(context, R.drawable.ic_shortcut_inbox))
+        .setPerson(Person.Builder().setName(name).setKey(login).setIcon(picture).build())
+        .setIntent(
+            appLaunchIntent(context, channel = null)
+                .putExtra(EXTRA_INBOX_TAB, INBOX_TAB_WHISPERS)
+                .putExtra(EXTRA_WHISPER_LOGIN, login),
+        )
+        .build()
+
 /** Keeps the app icon's shortcuts in sync with the channel list. */
 class ChannelShortcuts(
     private val context: Context,
@@ -118,8 +147,9 @@ class ChannelShortcuts(
     }
 
     private suspend fun publish(channels: List<ChannelIdentity>, withInbox: Boolean) {
-        // Android allows only a few; one slot is the inbox's.
-        val room = (ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) - 1).coerceAtLeast(1)
+        // Android allows only a few. One slot is the inbox's, one a whisper notification's, which
+        // would otherwise push the inbox out.
+        val room = (ShortcutManagerCompat.getMaxShortcutCountPerActivity(context) - 2).coerceAtLeast(1)
         val shortcuts = channels.take(room).mapIndexed { index, it ->
             channelShortcut(context, it.login, it.name, icons.channel(it.login), rank = index)
         }
