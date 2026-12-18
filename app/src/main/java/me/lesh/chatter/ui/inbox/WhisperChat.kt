@@ -264,6 +264,9 @@ internal fun whispersToCopy(whispers: List<InboxWhisper>, nameOf: (InboxWhisper)
  * The messages from the bottom up. Whispers from one side within a few minutes form a group: they
  * sit close and round off only on the outside. A hold on
  * a whisper's row calls [onSelect], and so does a tap while any is selected.
+ *
+ * A new whisper scrolls into view when the one before it was in view, and always when the user
+ * sent it, as in a messaging app.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -303,6 +306,17 @@ private fun Bubbles(
             flash.animateTo(0f, tween(FLASH_OUT_MS))
             flashing = null
         }
+    }
+    val newest = messages.firstOrNull()
+    var shownNewest by remember { mutableStateOf(newest?.id) }
+    LaunchedEffect(newest?.id) {
+        val before = shownNewest
+        shownNewest = newest?.id
+        if (newest == null || before == null || before == newest.id) return@LaunchedEffect
+        // The list keeps the row it showed at the bottom in place, which puts a new one below it,
+        // behind the input, unless it is brought into view.
+        val sawBefore = list.layoutInfo.visibleItemsInfo.any { it.key == before }
+        if (sawBefore || newest.outgoing) list.animateScrollToItem(0)
     }
     val unsentById = remember(unsent) { unsent.associateBy { it.id } }
     val flashColor = style.mentionBackground.copy(alpha = FLASH_ALPHA)

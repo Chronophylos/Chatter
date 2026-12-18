@@ -1,0 +1,1 @@
+patch: Bring a new whisper into view in its conversation instead of leaving it behind the input
