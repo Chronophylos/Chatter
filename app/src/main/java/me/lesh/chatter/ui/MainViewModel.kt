@@ -435,7 +435,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         }
     }
 
-    /** The picture being sent, shared from another app, picked or taken in the input; see [PictureSender]. */
+    /** The pictures being sent, shared from another app, picked or taken in the input; see [PictureSender]. */
     internal val picture = PictureSender(
         scope = viewModelScope,
         outbox = object : PictureOutbox {
@@ -466,6 +466,10 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         scope = viewModelScope,
         files = c.imageUploader,
         open = picture::open,
+        openSession = { picture.session.takeIf { picture.isOpen } },
+        add = picture::add,
+        room = { picture.room },
+        tellOnScreen = picture::tell,
         channels = channels,
         sendChannel = { composer.sendChannel },
         removeInfo = { settings.value.removePictureInfo },
@@ -629,7 +633,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         savedState.setSavedStateProvider(DRAFTS_KEY) { Bundle().apply { putString(DRAFTS_KEY, composer.save()) } }
         savedState.get<Bundle>(PICTURE_KEY)?.getString(PICTURE_KEY)?.let { picture.restore(it, ::uploaderOrDefault) }
         savedState.setSavedStateProvider(PICTURE_KEY) { Bundle().apply { putString(PICTURE_KEY, picture.save()) } }
-        viewModelScope.launch { c.imageUploader.discardUnused(restored = picture.picture) }
+        viewModelScope.launch { c.imageUploader.discardUnused(restored = picture.pictures.map { it.picture }) }
         viewModelScope.launch {
             combine(c.auth.state, c.auth.accounts, ::Pair).collect { (state, accounts) ->
                 if (state == AuthState.Loading) return@collect

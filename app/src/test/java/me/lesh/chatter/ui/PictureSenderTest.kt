@@ -6,6 +6,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import me.lesh.chatter.R
 import me.lesh.chatter.auth.Decrypted
 import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.net.AppJson
@@ -27,7 +28,7 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 
-/** Sending a picture: one tap uploads and sends, and nothing is uploaded twice. */
+/** Sending pictures: one tap uploads them one after another and sends, and nothing is uploaded twice. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PictureSenderTest {
     private val picture = Picture(File("shared.png"), "image/png")
@@ -73,7 +74,7 @@ class PictureSenderTest {
     private val sender = PictureSender(scope, outbox) { sentTo += it }
 
     private fun openAndType(text: String = "look at this") {
-        sender.open(picture, "forsen", kappa)
+        sender.open(listOf(picture), "forsen", kappa)
         sender.text = TextFieldValue(text)
     }
 
@@ -153,7 +154,7 @@ class PictureSenderTest {
         scope.runCurrent()
         assertEquals(PictureStep.NotSent, sender.step)
         assertTrue(sender.isOpen)
-        assertEquals(online, sender.uploaded)
+        assertEquals(online, sender.pictures.single().uploaded)
 
         sender.send()
         scope.runCurrent()
@@ -211,18 +212,18 @@ class PictureSenderTest {
     @Test
     fun anOpenPictureComesBackAfterTheAppWasEnded() {
         val file = File.createTempFile("picture", ".png").apply { deleteOnExit() }
-        sender.open(Picture(file, "image/png"), "xqc", catbox)
+        sender.open(listOf(Picture(file, "image/png")), "xqc", catbox)
         sender.text = TextFieldValue("hi")
         val saved = sender.save()
 
         val again = PictureSender(scope, ControlledOutbox()) {}
         again.restore(saved!!) { id -> catbox.takeIf { it.id == id } }
         scope.runCurrent()
-        assertEquals(file, again.picture?.file)
+        assertEquals(file, again.pictures.single().picture.file)
         assertEquals("hi", again.text.text)
         assertEquals("xqc", again.channel)
         assertEquals(catbox, again.uploader)
-        assertNull(again.uploaded)
+        assertNull(again.pictures.single().uploaded)
     }
 
     /** The file with the sites is read in the background, so right after the start they are not there yet. */
@@ -272,7 +273,7 @@ class PictureSenderTest {
             encrypt = { it }, decrypt = { Decrypted.Plain(it) },
         )
         return PictureSender(scope, outbox) {}.apply {
-            restore(AppJson.encodeToString(SavedPicture(file.path, "image/png", "hi", "xqc", site, link))) {
+            restore(AppJson.encodeToString(SavedPictures(listOf(SavedPicture(file.path, "image/png", link)), 0, "hi", "xqc", site))) {
                 store.stored().targetOrDefault(it, default)
             }
         }
@@ -281,5 +282,195 @@ class PictureSenderTest {
     @Test
     fun nothingIsSavedWithoutPicture() {
         assertNull(sender.save())
+    }
+
+    private val second = Picture(File("second.png"), "image/png")
+    private val third = Picture(File("third.png"), "image/png")
+    private val secondOnline = UploadedPicture("https://kappalol.com/FgHiJ", null)
+
+    @Test
+    fun severalPicturesAreUploadedOneAfterAnotherAndGoOutInOneMessage() {
+        sender.open(listOf(picture, second), "forsen", kappa)
+        sender.text = TextFieldValue("both")
+        sender.send()
+        scope.runCurrent()
+        assertEquals(1, outbox.uploads.size)
+        assertEquals(PictureStep.Uploading(1, 2, 0f), sender.step)
+        outbox.uploads.removeFirst().complete(online)
+        scope.runCurrent()
+        assertEquals(PictureStep.Uploading(2, 2, 0f), sender.step)
+        outbox.uploads.removeFirst().complete(secondOnline)
+        scope.runCurrent()
+        assertEquals(listOf(online, secondOnline), outbox.remembered)
+        assertEquals("forsen: both https://kappalol.com/AbCdE https://kappalol.com/FgHiJ", outbox.sends.removeFirst().first)
+    }
+
+    @Test
+    fun aFailureHalfwayKeepsWhatIsOnlineAndUploadsOnlyTheRestAgain() {
+        sender.open(listOf(picture, second), "forsen", kappa)
+        sender.send()
+        scope.runCurrent()
+        outbox.uploads.removeFirst().complete(online)
+        scope.runCurrent()
+        outbox.uploads.removeFirst().completeExceptionally(IOException("offline"))
+        scope.runCurrent()
+        assertEquals(PictureStep.UploadFailed(UploadFailure.NoConnection), sender.step)
+        assertEquals(listOf(online, null), sender.pictures.map { it.uploaded })
+
+        sender.send()
+        scope.runCurrent()
+        // Counted among all pictures, so the one left is the second of two.
+        assertEquals(PictureStep.Uploading(2, 2, 0f), sender.step)
+        outbox.uploads.removeFirst().complete(secondOnline)
+        scope.runCurrent()
+        assertTrue(outbox.uploads.isEmpty())
+        assertEquals("forsen: https://kappalol.com/AbCdE https://kappalol.com/FgHiJ", outbox.sends.removeFirst().first)
+    }
+
+    /** Before the upload each link counts as [PictureSender.LINK_ROOM]; a longer one only shows once online. */
+    @Test
+    fun linksLongerThanExpectedStopTheMessageBeforeTwitchCutsIt() {
+        sender.open(listOf(picture), "forsen", kappa)
+        sender.text = TextFieldValue("a".repeat(450))
+        assertEquals(PictureSender.LINK_ROOM + 1, sender.attachedLength)
+        sender.send()
+        scope.runCurrent()
+        val long = UploadedPicture("https://img.example/" + "x".repeat(60), null)
+        outbox.uploads.removeFirst().complete(long)
+        scope.runCurrent()
+        assertEquals(PictureStep.TooLong, sender.step)
+        assertTrue(outbox.sends.isEmpty())
+        assertEquals(long.link.length + 1, sender.attachedLength)
+
+        sender.text = TextFieldValue("short")
+        sender.send()
+        scope.runCurrent()
+        assertTrue(outbox.uploads.isEmpty())
+        assertEquals("forsen: short ${long.link}", outbox.sends.removeFirst().first)
+    }
+
+    @Test
+    fun addedPicturesShowAndStopAtTheLimit() {
+        sender.open(listOf(picture), "forsen", kappa)
+        sender.add(listOf(second), sender.session)
+        assertEquals(listOf(picture, second), sender.pictures.map { it.picture })
+        assertEquals(1, sender.shown)
+        assertNull(sender.notice)
+
+        val many = (1..PictureSender.MAX_PICTURES).map { Picture(File("$it.png"), "image/png") }
+        sender.add(many, sender.session)
+        assertEquals(PictureSender.MAX_PICTURES, sender.pictures.size)
+        assertEquals(0, sender.room)
+        // What did not fit is let go at once, with a word why.
+        assertEquals(many.drop(PictureSender.MAX_PICTURES - 2), outbox.discarded)
+        assertEquals(R.string.picture_limit, sender.takeNotice()?.text)
+        assertNull(sender.notice)
+    }
+
+    @Test
+    fun removingAPictureLetsItGoAndTheLastOneCloses() {
+        sender.open(listOf(picture, second, third), "forsen", kappa)
+        sender.show(2)
+        sender.remove(2)
+        assertEquals(listOf(picture, second), sender.pictures.map { it.picture })
+        assertEquals(1, sender.shown)
+        assertEquals(listOf(third), outbox.discarded)
+
+        sender.remove(0)
+        assertEquals(0, sender.shown)
+        sender.remove(0)
+        assertFalse(sender.isOpen)
+        assertEquals(listOf(third, picture, second), outbox.discarded)
+    }
+
+    @Test
+    fun nothingChangesWhileUploading() {
+        sender.open(listOf(picture, second), "forsen", kappa)
+        sender.send()
+        scope.runCurrent()
+        sender.remove(0)
+        sender.add(listOf(third), sender.session)
+        assertEquals(listOf(picture, second), sender.pictures.map { it.picture })
+        assertEquals(listOf(third), outbox.discarded)
+    }
+
+    /** A pick still being copied when the pictures were closed, or others shared in, must not join them. */
+    @Test
+    fun picturesCopiedForPicturesSinceClosedAreLetGo() {
+        sender.open(listOf(picture), "forsen", kappa)
+        val before = sender.session
+        sender.open(listOf(second), "forsen", kappa)
+        sender.add(listOf(third), before)
+        assertEquals(listOf(second), sender.pictures.map { it.picture })
+        assertEquals(listOf(picture, third), outbox.discarded)
+    }
+
+    /** The network reports progress on its own thread, possibly once more after a cancel. */
+    @Test
+    fun progressReportedAfterACancelLeavesTheScreenIdle() {
+        var report: (Float) -> Unit = {}
+        val slow = object : PictureOutbox by outbox {
+            override suspend fun upload(picture: Picture, target: UploadTarget, onProgress: (Float) -> Unit): UploadedPicture {
+                report = onProgress
+                return outbox.upload(picture, target, onProgress)
+            }
+        }
+        val sender = PictureSender(scope, slow) {}
+        sender.open(listOf(picture), "forsen", kappa)
+        sender.send()
+        scope.runCurrent()
+        report(0.4f)
+        scope.runCurrent()
+        assertEquals(PictureStep.Uploading(1, 1, 0.4f), sender.step)
+
+        sender.cancel()
+        report(0.6f)
+        scope.runCurrent()
+        assertEquals(PictureStep.Ready, sender.step)
+        assertFalse(sender.isBusy)
+    }
+
+    @Test
+    fun shortenedTextClearsTheWordThatItIsTooLong() {
+        sender.open(listOf(picture), "forsen", kappa)
+        sender.text = TextFieldValue("a".repeat(450))
+        sender.send()
+        scope.runCurrent()
+        outbox.uploads.removeFirst().complete(UploadedPicture("https://img.example/" + "x".repeat(60), null))
+        scope.runCurrent()
+        assertEquals(PictureStep.TooLong, sender.step)
+
+        sender.text = TextFieldValue("short")
+        assertEquals(PictureStep.Ready, sender.step)
+    }
+
+    /** "link1 link2" has no space before the first link. */
+    @Test
+    fun linksAloneCountNoSpaceBeforeTheFirst() {
+        sender.open(listOf(picture, second), "forsen", kappa)
+        assertEquals(2 * PictureSender.LINK_ROOM + 1, sender.attachedLength)
+        sender.text = TextFieldValue("hi")
+        assertEquals(2 * PictureSender.LINK_ROOM + 2, sender.attachedLength)
+    }
+
+    @Test
+    fun severalPicturesComeBackAfterTheAppWasEnded() {
+        val files = (1..2).map { File.createTempFile("picture", ".png").apply { deleteOnExit() } }
+        sender.open(files.map { Picture(it, "image/png") }, "xqc", catbox)
+        sender.send()
+        scope.runCurrent()
+        outbox.uploads.removeFirst().complete(online)
+        scope.runCurrent()
+        sender.cancel()
+        sender.show(1)
+        val saved = sender.save()
+
+        val again = PictureSender(scope, ControlledOutbox()) {}
+        again.restore(saved!!) { catbox }
+        scope.runCurrent()
+        assertEquals(files, again.pictures.map { it.picture.file })
+        assertEquals(listOf(online, null), again.pictures.map { it.uploaded })
+        assertEquals(1, again.shown)
+        assertEquals(PictureStep.Ready, again.step)
     }
 }

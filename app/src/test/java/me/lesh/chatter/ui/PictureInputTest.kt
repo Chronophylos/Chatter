@@ -20,7 +20,11 @@ class PictureInputTest {
     private val scope = TestScope()
     private val photo = File("camera.jpg")
     private val discarded = mutableListOf<File>()
-    private val opened = mutableListOf<Pair<Picture, String?>>()
+    private val opened = mutableListOf<Pair<List<Picture>, String?>>()
+    private val added = mutableListOf<List<Picture>>()
+    private val toldOnScreen = mutableListOf<Int>()
+    private var sendScreenOpen = false
+    private var room = PictureSender.MAX_PICTURES
     private val messages = mutableListOf<Int>()
     private var tooLarge = false
     private val files = object : PictureFiles {
@@ -35,7 +39,14 @@ class PictureInputTest {
     }
     private val input = PictureInput(
         scope, files,
-        open = { picture, channel, _ -> opened += picture to channel },
+        open = { pictures, channel, _ -> opened += pictures to channel },
+        openSession = { 7.takeIf { sendScreenOpen } },
+        add = { pictures, session ->
+            assertEquals(7, session)
+            added += pictures
+        },
+        room = { room },
+        tellOnScreen = { toldOnScreen += it.text },
         channels = MutableStateFlow(listOf("first", "second")),
         sendChannel = { "gone" },
         removeInfo = { true },
@@ -54,7 +65,7 @@ class PictureInputTest {
     @Test fun copiedPhotoOpensOnTheFirstChannelWhenTheSelectedOneIsGone() {
         input.openPhoto(photo, taken = true)
         scope.runCurrent()
-        assertEquals(Picture(photo, "image/jpeg") to "first", opened.single())
+        assertEquals(listOf(Picture(photo, "image/jpeg")) to "first", opened.single())
         assertTrue(input.opened.value)
         input.acknowledgeOpen()
         assertFalse(input.opened.value)
@@ -67,5 +78,34 @@ class PictureInputTest {
         assertEquals(listOf(R.string.picture_too_large), messages)
         assertTrue(opened.isEmpty())
         assertFalse(input.opened.value)
+    }
+
+    @Test fun aPhotoJoinsThePicturesOpenOnTheSendScreen() {
+        sendScreenOpen = true
+        input.openPhoto(photo, taken = true)
+        scope.runCurrent()
+        assertEquals(listOf(listOf(Picture(photo, "image/jpeg"))), added)
+        assertTrue(opened.isEmpty())
+    }
+
+    @Test fun aPhotoPastTheLimitIsLeftOutWithAWordWhyAndItsFileDeleted() {
+        sendScreenOpen = true
+        room = 0
+        input.openPhoto(photo, taken = true)
+        scope.runCurrent()
+        assertTrue(added.isEmpty())
+        assertEquals(listOf(R.string.picture_limit), messages)
+        assertEquals(listOf(photo), discarded)
+    }
+
+    /** Only a message sent as the screen opens goes there; the chat would take it and then leave with it. */
+    @Test fun aPictureThatCannotBeCopiedIsToldWhereTheUserIs() {
+        tooLarge = true
+        sendScreenOpen = true
+        input.openPhoto(photo, taken = true)
+        scope.runCurrent()
+        assertTrue(added.isEmpty())
+        assertTrue(toldOnScreen.isEmpty())
+        assertEquals(listOf(R.string.picture_too_large), messages)
     }
 }

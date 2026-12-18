@@ -1,9 +1,12 @@
 package me.lesh.chatter.ui
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,15 +19,20 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -36,6 +44,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -43,25 +52,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import me.lesh.chatter.R
@@ -70,25 +88,29 @@ import me.lesh.chatter.irc.ConnectionState
 import me.lesh.chatter.ui.channels.AddChannelSheet
 import me.lesh.chatter.ui.channels.ChannelAvatar
 import me.lesh.chatter.ui.chat.InputBar
+import me.lesh.chatter.ui.pill.MessagePillHost
 import me.lesh.chatter.ui.pill.PillContent
 import me.lesh.chatter.ui.pill.PillSurface
 import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.ui.pill.StatusPill
+import me.lesh.chatter.ui.pill.showPill
 import me.lesh.chatter.upload.UploadTarget
 
-/** Room the message keeps for a link not uploaded yet; nuuls.com's are about 30 characters. */
-private const val LINK_ROOM = 40
-
 /**
- * Sends one picture, shared from another app, picked or taken in the input: the picture fills the
- * screen, and the channel, the upload site and the chat's own input lie over its lower edge. What
- * the upload is doing shows in a pill, as the chat shows its connection.
+ * Sends pictures shared from another app, picked or taken in the input: the one picked from the
+ * strip fills the screen, and the strip, the channel, the upload site and the chat's own input lie
+ * over its lower edge. The strip adds more from the picker or the camera, up to what one message
+ * holds. What the upload is doing shows in a pill, as the chat shows its connection.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SendPictureScreen(vm: MainViewModel) {
     val sender = vm.picture
-    val picture = sender.picture ?: return
+    val pictures = sender.pictures
+    if (pictures.isEmpty()) return
+    // Registered here as well: the chat that registers them for its input is not composed meanwhile.
+    val pick = pickPicture(vm)
+    val takePhoto = takePhoto(vm)
     val auth by vm.authState.collectAsStateWithLifecycle()
     val channels by vm.channels.collectAsStateWithLifecycle()
     val channelsLoaded by vm.channelsLoaded.collectAsStateWithLifecycle()
@@ -112,17 +134,37 @@ fun SendPictureScreen(vm: MainViewModel) {
         if (now != null && now != chosen) sender.selectUploader(now)
     }
     BackHandler { if (sender.isBusy) sender.cancel() else sender.close() }
+    // The chat shows these while it is on screen; here this screen does, such as why the message
+    // was not sent, or that a picked picture did not fit in.
+    val messages = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(resources) {
+        vm.messages.collect { messages.showPill(pillOf(it, resources)) }
+    }
+    LaunchedEffect(sender.notice) {
+        sender.takeNotice()?.let { messages.showPill(pillOf(it, resources)) }
+    }
+    // Anew for new pictures shared in, which start on the first one rather than scroll back to it.
+    val pager = key(sender.session) { rememberPagerState(initialPage = sender.shown) { sender.pictures.size } }
+    LaunchedEffect(pager, sender.shown) { if (pager.currentPage != sender.shown) pager.animateScrollToPage(sender.shown) }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect(sender::show) }
 
     // No Surface around the picture, so the input's icons get their color here as in the chat.
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AsyncImage(
-            model = picture.file,
-            contentDescription = null,
-            imageLoader = vm.imageLoader,
-            contentScale = ContentScale.Fit,
+        HorizontalPager(
+            state = pager,
+            key = { sender.pictures.getOrNull(it)?.picture?.file?.path ?: it },
             modifier = Modifier.fillMaxSize(),
-        )
+        ) { page ->
+            AsyncImage(
+                model = sender.pictures.getOrNull(page)?.picture?.file,
+                contentDescription = null,
+                imageLoader = vm.imageLoader,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         // Darker at both edges, so the bar and the input read on any picture.
         Box(
             Modifier.fillMaxSize().background(
@@ -142,15 +184,26 @@ fun SendPictureScreen(vm: MainViewModel) {
                 Icon(Icons.Default.Close, contentDescription = stringResource(R.string.picture_close), tint = Color.White)
             }
             Text(
-                stringResource(R.string.picture_title),
+                pluralStringResource(R.plurals.picture_title, pictures.size, pictures.size),
                 style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
+            // With one picture Close does the same.
+            if (pictures.size > 1) {
+                IconButton(onClick = { sender.remove(sender.shown) }, enabled = !sender.isBusy) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = stringResource(R.string.picture_remove),
+                        tint = Color.White.copy(alpha = if (sender.isBusy) 0.4f else 1f),
+                    )
+                }
+            }
             IconButton(onClick = vm::openUploaderSettings) {
                 Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.picture_uploader_settings), tint = Color.White)
             }
         }
+        MessagePillHost(messages, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp))
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -167,10 +220,11 @@ fun SendPictureScreen(vm: MainViewModel) {
                 auth == AuthState.Guest -> Gate(R.string.picture_log_in, R.string.guest_log_in, vm::leaveGuest)
                 channelsLoaded && channels.isEmpty() -> Gate(R.string.picture_no_channel, R.string.picture_open_channel) { addingChannel = true }
                 else -> {
-                    StatusPill(uploadPill(sender.step, sender.uploader?.name.orEmpty()))
+                    PictureStrip(sender, vm.imageLoader, onAdd = pick, onTakePhoto = takePhoto)
+                    StatusPill(uploadPill(sender.step, sender.uploader?.name.orEmpty(), pictures.size))
                     if (sender.step == PictureStep.Ready) {
                         Text(
-                            stringResource(R.string.picture_public),
+                            pluralStringResource(R.plurals.picture_public, pictures.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f),
                             textAlign = TextAlign.Center,
@@ -185,13 +239,13 @@ fun SendPictureScreen(vm: MainViewModel) {
                             text = channel?.let { info[it]?.displayName ?: it } ?: "",
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        val uploaded = sender.uploaded
+                        val onlyLink = pictures.singleOrNull()?.uploaded?.link
                         ChoicePill(
-                            // Once online, the picture stays where it is; the pill shows its link.
-                            enabled = !sender.isBusy && uploaded == null,
+                            // Once online, a picture stays where it is; a single one shows its link.
+                            enabled = !sender.isBusy && !sender.allOnline,
                             onClick = { choosingUploader = true },
                             icon = { UploaderIcon(sender.uploader, 24.dp) },
-                            text = uploaded?.link?.removePrefix("https://") ?: sender.uploader?.name.orEmpty(),
+                            text = onlyLink?.removePrefix("https://") ?: sender.uploader?.name.orEmpty(),
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
@@ -218,7 +272,7 @@ fun SendPictureScreen(vm: MainViewModel) {
                         onSend = sender::send,
                         recentlySent = { emptyList() },
                         onReuseSent = {},
-                        attachedLength = (sender.uploaded?.link?.length ?: LINK_ROOM) + 1,
+                        attachedLength = sender.attachedLength,
                         alwaysCountCharacters = settings.alwaysCountCharacters,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -243,7 +297,7 @@ fun SendPictureScreen(vm: MainViewModel) {
     if (choosingUploader) {
         PickSheet(
             title = stringResource(R.string.picture_uploader),
-            hint = stringResource(R.string.picture_uploader_once),
+            hint = pluralStringResource(R.plurals.picture_uploader_once, pictures.count { it.uploaded == null }),
             options = targets,
             selected = sender.uploader,
             label = { it.name },
@@ -282,6 +336,11 @@ fun SendPictureScreen(vm: MainViewModel) {
     }
 }
 
+private fun pillOf(message: UiMessage, resources: Resources): PillContent =
+    message.fill
+        ?.let { fill -> PillContent.filled(fill, message.tone) { resources.getString(message.text, it) } }
+        ?: PillContent(resources.getString(message.text), message.tone)
+
 /** What stands in for the input when nothing can be sent yet, with the step that changes that. */
 @Composable
 private fun Gate(text: Int, action: Int, onAction: () -> Unit) {
@@ -304,16 +363,29 @@ private fun Gate(text: Int, action: Int, onAction: () -> Unit) {
 
 /** What the upload is doing, for the pill over the picture; nothing while it waits for a tap. */
 @Composable
-private fun uploadPill(step: PictureStep, site: String): PillContent? = when (step) {
+private fun uploadPill(step: PictureStep, site: String, pictures: Int): PillContent? = when (step) {
     PictureStep.Ready -> null
-    // In steps of five, so the text does not slide in anew for every percent.
-    is PictureStep.Uploading -> PillContent(
-        stringResource(R.string.picture_uploading, (step.progress * 20).toInt() * 5),
-        PillTone.Busy,
-        spoken = stringResource(R.string.picture_uploading_spoken),
-    )
+    // In steps of five, so the number does not change with every percent. The text changes in
+    // place and only slides in anew with the next picture, which changes what is spoken.
+    is PictureStep.Uploading -> {
+        val percent = (step.progress * 20).toInt() * 5
+        if (step.count == 1) {
+            PillContent(
+                stringResource(R.string.picture_uploading, percent),
+                PillTone.Busy,
+                spoken = stringResource(R.string.picture_uploading_spoken),
+            )
+        } else {
+            PillContent(
+                stringResource(R.string.picture_uploading_several, percent, step.picture, step.count),
+                PillTone.Busy,
+                spoken = stringResource(R.string.picture_uploading_several_spoken, step.picture, step.count),
+            )
+        }
+    }
     PictureStep.Sending -> PillContent(stringResource(R.string.picture_sending), PillTone.Busy)
     PictureStep.NotSent -> PillContent(stringResource(R.string.picture_not_sent), PillTone.Error)
+    PictureStep.TooLong -> PillContent(pluralStringResource(R.plurals.picture_too_long, pictures), PillTone.Error)
     is PictureStep.UploadFailed -> when (step.reason) {
         UploadFailure.NoConnection -> LocalResources.current.let { resources ->
             PillContent.filled(site, PillTone.Offline) { resources.getString(R.string.picture_failed_connection, it) }
@@ -322,6 +394,96 @@ private fun uploadPill(step: PictureStep, site: String): PillContent? = when (st
             PillContent.filled(site, PillTone.Error) { resources.getString(R.string.picture_failed_site, it) }
         }
         UploadFailure.TooLarge -> PillContent(stringResource(R.string.picture_failed_too_large), PillTone.Error)
+    }
+}
+
+/**
+ * The pictures going with the message, small: a tap shows one large, and a check marks those
+ * already online. After them come the picker and the camera, for more, while the message has room.
+ */
+@Composable
+private fun PictureStrip(sender: PictureSender, imageLoader: ImageLoader, onAdd: () -> Unit, onTakePhoto: (() -> Unit)?) {
+    val pictures = sender.pictures
+    val enabled = !sender.isBusy
+    val scroll = rememberScrollState()
+    val step = with(LocalDensity.current) { (THUMBNAIL + STRIP_GAP).toPx() }
+    // Keeps the one shown in view, such as one just added past the edge. Again once the strip is
+    // measured and as it grows: before, the scroll stops short.
+    LaunchedEffect(sender.shown, pictures.size, scroll.viewportSize, scroll.maxValue) {
+        scroll.animateScrollTo((sender.shown * step + step / 2 - scroll.viewportSize / 2f).toInt().coerceAtLeast(0))
+    }
+    // Centered while it fits; wider, it scrolls from the left edge.
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Row(horizontalArrangement = Arrangement.spacedBy(STRIP_GAP), modifier = Modifier.horizontalScroll(scroll)) {
+            pictures.forEachIndexed { index, item ->
+                val label = stringResource(R.string.picture_shown, index + 1, pictures.size)
+                val uploaded = stringResource(R.string.picture_uploaded)
+                Box(
+                    Modifier
+                        .size(THUMBNAIL)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(
+                            if (index == sender.shown) 2.dp else 1.dp,
+                            Color.White.copy(alpha = if (index == sender.shown) 1f else 0.4f),
+                            RoundedCornerShape(12.dp),
+                        )
+                        .selectable(selected = index == sender.shown, onClick = { sender.show(index) })
+                        .semantics {
+                            contentDescription = label
+                            if (item.uploaded != null) stateDescription = uploaded
+                        },
+                ) {
+                    AsyncImage(
+                        model = item.picture.file,
+                        contentDescription = null,
+                        imageLoader = imageLoader,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (item.uploaded != null) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .size(16.dp)
+                                .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                .padding(2.dp),
+                        )
+                    }
+                }
+            }
+            if (sender.room > 0) {
+                StripButton(R.drawable.ic_add_photo_alternate, stringResource(R.string.picture_add), enabled, onAdd)
+                onTakePhoto?.let { StripButton(R.drawable.ic_photo_camera, stringResource(R.string.picture_take_photo), enabled, it) }
+            }
+        }
+    }
+}
+
+private val THUMBNAIL = 56.dp
+private val STRIP_GAP = 8.dp
+
+@Composable
+private fun StripButton(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(THUMBNAIL),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                painterResource(icon),
+                contentDescription = label,
+                modifier = Modifier.size(24.dp),
+                tint = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.4f),
+            )
+        }
     }
 }
 

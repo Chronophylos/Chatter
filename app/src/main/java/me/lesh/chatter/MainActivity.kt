@@ -97,8 +97,12 @@ class MainActivity : ComponentActivity() {
             LinkedToken.read(intent.dataString)?.let(vm::offerLinkedToken)
         }
         // Recents would bring back a picture that was sent or closed long ago.
-        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("image/") == true && !fromRecents) {
-            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)?.let(vm.pictureInput::openPicture)
+        if (intent.type?.startsWith("image/") == true && !fromRecents) {
+            when (intent.action) {
+                Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+                Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+                else -> emptyList()
+            }.takeIf { it.isNotEmpty() }?.let(vm.pictureInput::openShared)
         }
         val channel = intent.getStringExtra(EXTRA_CHANNEL)
         val message = intent.getStringExtra(EXTRA_MESSAGE)

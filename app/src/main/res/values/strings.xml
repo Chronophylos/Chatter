@@ -721,20 +721,41 @@
     <string name="settings_image_hosts_site">Site</string>
     <string name="settings_image_hosts_reset">Reset to default</string>
     <string name="settings_image_hosts_note">Only linked images from these sites show in the chat</string>
-    <string name="picture_title">Send image</string>
+    <plurals name="picture_title">
+        <item quantity="one">Send image</item>
+        <item quantity="other">Send %d images</item>
+    </plurals>
     <string name="picture_close">Close</string>
-    <string name="picture_public">Anyone with the link can see the image.</string>
+    <plurals name="picture_public">
+        <item quantity="one">Anyone with the link can see the image.</item>
+        <item quantity="other">Anyone with the links can see the images.</item>
+    </plurals>
     <string name="picture_send_to">Send to</string>
     <string name="picture_uploader">Uploader</string>
-    <string name="picture_uploader_once">For this image only</string>
+    <plurals name="picture_uploader_once">
+        <item quantity="one">For this image only</item>
+        <item quantity="other">For these images only</item>
+    </plurals>
     <string name="picture_uploader_settings">Uploader settings</string>
     <string name="picture_uploading">Uploading… %1$d %%</string>
     <string name="picture_uploading_spoken">Uploading…</string>
+    <string name="picture_uploading_several">Uploading… %1$d %% – %2$d/%3$d</string>
+    <string name="picture_uploading_several_spoken">Uploading image %1$d of %2$d…</string>
     <string name="picture_sending">Sending…</string>
     <string name="picture_failed_connection">No connection to %1$s</string>
     <string name="picture_failed_site">Couldn\'t upload the image to %1$s</string>
     <string name="picture_failed_too_large">Image too large. The limit is 20 MB.</string>
     <string name="picture_not_sent">Uploaded, but not sent</string>
+    <plurals name="picture_too_long">
+        <item quantity="one">Message too long with the link. Shorten the text.</item>
+        <item quantity="other">Message too long with the links. Shorten the text or remove an image.</item>
+    </plurals>
+    <string name="picture_add">Add image</string>
+    <string name="picture_take_photo">Take photo</string>
+    <string name="picture_remove">Remove image</string>
+    <string name="picture_shown">Image %1$d of %2$d</string>
+    <string name="picture_uploaded">Uploaded</string>
+    <string name="picture_limit">Up to %1$s images per message</string>
     <string name="picture_log_in">Log in to send images.</string>
     <string name="picture_no_channel">Open a channel first.</string>
     <string name="picture_open_channel">Open channel</string>
