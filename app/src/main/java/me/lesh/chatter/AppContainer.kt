@@ -320,9 +320,9 @@ class AppContainer(
     val irc: IrcConnection = IrcConnection(socketHttp, scope, situation = ::situation) { chat.priority(it) }
     private val connector = ChatConnector(irc, auth.state)
     // Nothing sends before the container is built, so [chat] exists by then.
-    val whisperSender = WhisperSender(context, helix, auth) { owner, login, userId, name, text ->
-        chat.showSentWhisper(owner, login, userId, name, text)
-        whisperInbox.addSent(owner, login, userId, name, text, System.currentTimeMillis())
+    val whisperSender = WhisperSender(context, helix, auth) { sent ->
+        chat.showSentWhisper(sent)
+        whisperInbox.addSent(sent)
     }
     private val chatters = ChatterRegistry()
     private val sevenTvPresence = SevenTvPresence(sevenTvApi, scope, allowed = { userId ->

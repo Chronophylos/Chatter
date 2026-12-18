@@ -70,6 +70,19 @@ data class InboxWhisper(
             )
         }
 
+        /** [displayName] is the recipient's, as far as it is known. */
+        fun from(sent: SentWhisper, displayName: String) = InboxWhisper(
+            id = sent.id,
+            login = sent.login,
+            userId = sent.userId,
+            displayName = displayName,
+            text = sent.text,
+            timestamp = sent.timestamp,
+            read = true,
+            owner = sent.owner,
+            outgoing = true,
+        )
+
         /** EventSub sends no color; [color] is the one the sender has in the chat, if known. */
         fun from(event: EventSubEvent.Whispered, color: Int?) = InboxWhisper(
             id = event.whisperId,
@@ -173,28 +186,16 @@ class WhisperInboxRepository(
     }
 
     /**
-     * Keeps a whisper [owner] sent to [login]. Without [displayName] it takes the one their own
+     * Keeps a whisper the user sent. Without a display name it takes the one the recipient's own
      * whispers had, so a conversation keeps one spelling.
      */
-    suspend fun addSent(owner: String, login: String, userId: String?, displayName: String?, text: String, timestamp: Long) =
-        update { list ->
-            if (owner !in accounts.value) return@update list
-            val name = displayName
-                ?: list.firstOrNull { it.owner == owner && it.login.equals(login, ignoreCase = true) && !it.outgoing }?.displayName
-                ?: login
-            val sent = InboxWhisper(
-                id = "sent-$timestamp-${list.size}",
-                login = login.lowercase(),
-                userId = userId,
-                displayName = name,
-                text = text,
-                timestamp = timestamp,
-                read = true,
-                owner = owner,
-                outgoing = true,
-            )
-            (listOf(sent) + list).take(LIMIT)
-        }
+    suspend fun addSent(sent: SentWhisper) = update { list ->
+        if (sent.owner !in accounts.value || list.any { it.id == sent.id && it.owner == sent.owner }) return@update list
+        val name = sent.displayName
+            ?: list.firstOrNull { it.owner == sent.owner && it.login.equals(sent.login, ignoreCase = true) && !it.outgoing }?.displayName
+            ?: sent.login
+        (listOf(InboxWhisper.from(sent, name)) + list).take(LIMIT)
+    }
 
     suspend fun markRead(id: String) = update { list ->
         val me = owner.value

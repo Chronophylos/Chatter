@@ -1043,12 +1043,12 @@ class ChatRepository(
     }
 
     /**
-     * A whisper the user sent as [owner], shown in the chats too if that is still the active
-     * account. The inbox records it separately.
+     * A whisper the user sent, shown in the chats too if its owner is still the active account.
+     * The inbox records it separately, under the same id.
      */
-    fun showSentWhisper(owner: String, login: String, userId: String?, displayName: String?, text: String) {
-        val whisper = InboxWhisper(id = "", login = login.lowercase(), userId = userId, displayName = displayName ?: login, text = text, timestamp = 0L)
-        scope.launch(worker) { incoming.sentWhisper(owner, whisper) }
+    fun showSentWhisper(sent: SentWhisper) {
+        val whisper = InboxWhisper.from(sent, displayName = sent.displayName ?: sent.login)
+        scope.launch(worker) { incoming.sentWhisper(sent.owner, whisper) }
     }
 
     /** A line of the app's own in the chat; [link] follows the text, and can show as a card. */

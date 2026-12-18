@@ -350,8 +350,8 @@ class IncomingMessages(
      */
     private fun showInChats(whisper: InboxWhisper, self: String) {
         if (!filters().whispersInChat) return
-        // A received one keeps the inbox's id, so putting it back after a restart finds it there.
-        val id = WHISPER_ID_PREFIX + whisper.id.ifEmpty { UUID.randomUUID().toString() }
+        // The inbox's id, so putting it back after a restart finds it there.
+        val id = WHISPER_ID_PREFIX + whisper.id
         for (channel in buffers.channels()) {
             buffers.add(whisperLine(channel, whisper, self, id, ownTimestamp(channel), historical = false))
         }
@@ -366,10 +366,9 @@ class IncomingMessages(
         if (!filters().whispersInChat) return
         val self = selfLogin().ifEmpty { return }
         val oldest = buffers.oldestWritten(channel) ?: return
-        // A sent one has another id in the inbox than in the chat; its text tells it apart.
-        val shownSent = buffers.whispersIn(channel).filter { it.whisper?.outgoing == true }.mapTo(HashSet()) { it.text }
+        // Those shown already have the inbox's id, so merging leaves them out.
         val muted = filters().muted
-        val lines = stored.filter { it.timestamp >= oldest && !(it.outgoing && it.text in shownSent) }
+        val lines = stored.filter { it.timestamp >= oldest }
             .filterNot { !it.outgoing && muted.mutes(it.login, it.displayName, it.text) }
             .map { whisperLine(channel, it, self, WHISPER_ID_PREFIX + it.id, it.timestamp, historical = true) }
         if (lines.isNotEmpty()) buffers.merge(channel, lines)

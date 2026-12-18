@@ -883,7 +883,7 @@ class IncomingMessagesTest {
     fun aWhisperSentShowsAsFromTheUser() = watching("forsen") {
         buffers.open("forsen")
         incoming.handle(privmsg("Someone", "hi"))
-        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", userId = "7", displayName = "someone", text = "hey", timestamp = 0))
+        incoming.sentWhisper("1", InboxWhisper(id = "sent-a", login = "someone", userId = "7", displayName = "someone", text = "hey", timestamp = 0))
         advanceUntilIdle()
 
         val sent = buffers.messages("forsen").value.last()
@@ -897,7 +897,7 @@ class IncomingMessagesTest {
     @Test
     fun aWhisperSentAsAnAccountNoLongerActiveStaysOutOfTheChat() = watching("forsen") {
         buffers.open("forsen")
-        incoming.sentWhisper("2", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "hey", timestamp = 0))
+        incoming.sentWhisper("2", InboxWhisper(id = "sent-b", login = "someone", displayName = "someone", text = "hey", timestamp = 0))
         advanceUntilIdle()
         assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
     }
@@ -953,13 +953,29 @@ class IncomingMessagesTest {
         assertEquals("lukas", shown[2].login)
     }
 
+    /** A sent whisper has the same id in the chat as in the inbox, so the same text twice stays twice. */
+    @Test
+    fun sentWhispersComeBackByIdNotByText() = watching("forsen") {
+        buffers.open("forsen")
+        buffers.merge("forsen", listOf(privmsg("someone", "first").let { builder.build(it, "lukas", null, MentionMatcher("", emptyList()), historical = true)!!.copy(timestamp = 1_000) }))
+        incoming.sentWhisper("1", stored("sent-live", "ok", 0, outgoing = true))
+        advanceUntilIdle()
+
+        incoming.restoreWhispers(
+            "forsen",
+            listOf(stored("sent-live", "ok", clock, outgoing = true), stored("sent-earlier", "ok", 2_000, outgoing = true)),
+        )
+        advanceUntilIdle()
+        assertEquals(listOf("first", "ok", "ok"), buffers.messages("forsen").value.map { it.text })
+    }
+
     @Test
     fun whispersStayOutOfTheChatWhenTurnedOffOrForAnotherAccount() = watching("forsen") {
         buffers.open("forsen")
         incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER Second :for the other account"))
         filters = filters.copy(whispersInChat = false)
         incoming.handle(line("@user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :turned off"))
-        incoming.sentWhisper("1", InboxWhisper(id = "", login = "someone", displayName = "someone", text = "turned off too", timestamp = 0))
+        incoming.sentWhisper("1", InboxWhisper(id = "sent-c", login = "someone", displayName = "someone", text = "turned off too", timestamp = 0))
         advanceUntilIdle()
         assertEquals(emptyList<ChatItem>(), buffers.messages("forsen").value)
         assertEquals("the inbox still gets both", 2, whispered.size)

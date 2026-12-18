@@ -98,7 +98,7 @@ class WhisperConversationsTest {
     fun aSentWhisperIsKeptForTheAccountThatSentIt() = runTest {
         val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
         inbox.add(received("1", "mila", name = "Mila").copy(owner = "me"))
-        inbox.addSent(owner = "me", login = "Mila", userId = "id-mila", displayName = null, text = "on my way", timestamp = 5)
+        inbox.addSent(SentWhisper("sent-1", owner = "me", login = "mila", userId = "id-mila", displayName = null, text = "on my way", timestamp = 5))
         runCurrent()
 
         val reply = inbox.whispers.value.first()
@@ -111,7 +111,7 @@ class WhisperConversationsTest {
     @Test
     fun aSentWhisperForAnAccountNoLongerOnThePhoneIsDropped() = runTest {
         val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
-        inbox.addSent(owner = "gone", login = "mila", userId = null, displayName = "Mila", text = "hi", timestamp = 5)
+        inbox.addSent(SentWhisper("sent-1", owner = "gone", login = "mila", userId = "id-mila", displayName = "Mila", text = "hi", timestamp = 5))
         runCurrent()
         assertEquals(emptyList<InboxWhisper>(), inbox.whispers.value)
     }
