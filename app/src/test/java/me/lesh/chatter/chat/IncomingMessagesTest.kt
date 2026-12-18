@@ -714,15 +714,35 @@ class IncomingMessagesTest {
     // ---- whispers ------------------------------------------------------------------------------------
 
     @Test
-    fun aWhisperIsReadAlreadyWhenItsTabIsInFront() = runTest(dispatcher) {
+    fun aWhisperIsReadAlreadyOnlyWhenItsConversationIsOpen() = runTest(dispatcher) {
         windows.setVisible(window, visible = true, channels = emptySet())
-        windows.whispersVisible.value = true
+        windows.whisperConversation.value = WhisperPartner("someone", "7")
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :hello"))
-        assertTrue(whispered.single().second)
+        assertTrue(whispered.last().second)
 
-        windows.whispersVisible.value = false
+        incoming.handle(line("@display-name=Other;user-id=8 :other!other@other.tmi.twitch.tv WHISPER lukas :hi"))
+        assertFalse("someone else's whisper", whispered.last().second)
+
+        windows.setVisible(window, visible = false, channels = emptySet())
         incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :again"))
-        assertFalse(whispered.last().second)
+        assertFalse("the app is in the background", whispered.last().second)
+
+        windows.setVisible(window, visible = true, channels = emptySet())
+        windows.whisperConversation.value = null
+        incoming.handle(line("@display-name=Someone;user-id=7 :someone!someone@someone.tmi.twitch.tv WHISPER lukas :still"))
+        assertFalse("only the list is open", whispered.last().second)
+    }
+
+    /** A conversation started by name knows no user id yet. */
+    @Test
+    fun aConversationWithoutAUserIdFindsItsWhispersByLogin() {
+        val partner = WhisperPartner("someone", userId = null)
+        assertTrue(partner.wrote(InboxWhisper(id = "1", login = "Someone", userId = "7", displayName = "Someone", text = "hi", timestamp = 0)))
+        assertFalse(partner.wrote(InboxWhisper(id = "2", login = "other", userId = "8", displayName = "Other", text = "hi", timestamp = 0)))
+        assertTrue(
+            "a renamed person keeps their conversation",
+            WhisperPartner("old", "7").wrote(InboxWhisper(id = "3", login = "new", userId = "7", displayName = "New", text = "hi", timestamp = 0)),
+        )
     }
 
     @Test

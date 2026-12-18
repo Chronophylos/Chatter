@@ -33,6 +33,7 @@ import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
 import me.lesh.chatter.chat.ChatterList
+import me.lesh.chatter.chat.WhisperPartner
 import me.lesh.chatter.chat.UnbanRequest
 import me.lesh.chatter.chat.ChatCommand
 import me.lesh.chatter.chat.Bot
@@ -789,10 +790,17 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         autocomplete.refresh()
     }
 
-    /** Tells the chat that the whisper tab is in front, so arriving whispers do not notify. */
-    fun setWhispersVisible(visible: Boolean) {
-        c.chat.windows.whispersVisible.value = visible
-        if (visible) c.notifier.clearWhispers()
+    /** Removes the whisper notifications once the whisper tab is in front. */
+    fun clearWhisperNotifications() = c.notifier.clearWhispers()
+
+    /** Tells the chat whose conversation is open, so their whispers arrive read and without a notification. */
+    fun showingWhisperConversation(partner: WhisperPartner) {
+        c.chat.windows.whisperConversation.value = partner
+    }
+
+    /** [partner]'s conversation is gone from the screen; one opened in its place stays. */
+    fun leftWhisperConversation(partner: WhisperPartner) {
+        c.chat.windows.whisperConversation.compareAndSet(partner, null)
     }
 
     /**

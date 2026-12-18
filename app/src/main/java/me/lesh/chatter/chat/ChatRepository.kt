@@ -1042,7 +1042,7 @@ class ChatRepository(
         // One still arriving for the previous account goes to its inbox, unread and unannounced:
         // the whisper tab and the notifications are the active account's.
         val active = whisper.owner == auth.account?.userId
-        // Read already if the whisper tab was open, and then no notification.
+        // Read already if its conversation is open, and then no notification.
         _whispers.trySend(WhisperForInbox(whisper.copy(read = watched && active)))
         if (!watched && active) _whisperEvents.tryEmit(whisper)
     }

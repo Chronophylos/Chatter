@@ -319,7 +319,7 @@ class IncomingMessages(
         }
         if (filters().muted.mutes(whisper.login, whisper.displayName, whisper.text)) return
         if (toActiveAccount) showInChats(whisper, self)
-        onWhisper(whisper.copy(owner = owner), windows.isWatchingWhispers())
+        onWhisper(whisper.copy(owner = owner), windows.isReading(whisper))
     }
 
     /** Draws the copy kept of [whisper] again with its emotes, and has the inbox keep them. */

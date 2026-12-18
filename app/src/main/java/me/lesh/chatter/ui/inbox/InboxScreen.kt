@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
 import me.lesh.chatter.chat.WhisperConversation
+import me.lesh.chatter.chat.WhisperPartner
 import me.lesh.chatter.chat.conversationWith
 import me.lesh.chatter.chat.isDefaultPicture
 import me.lesh.chatter.ui.FormSheet
@@ -222,11 +223,8 @@ fun InboxScreen(
         vm.requestedInbox.value = null
     }
 
-    // While the whispers are on screen, arriving ones need no notification and the posted ones are
-    // cleared.
-    DisposableEffect(onWhispers) {
-        vm.setWhispersVisible(onWhispers)
-        onDispose { vm.setWhispersVisible(false) }
+    LaunchedEffect(onWhispers) {
+        if (onWhispers) vm.clearWhisperNotifications()
     }
 
     val page = target?.let { InboxPage.Chat(it) } ?: InboxPage.Lists
@@ -293,6 +291,12 @@ fun InboxScreen(
                 val with = shown.target
                 val conversation = conversations.conversationWith(with.login, with.userId)
                 val login = conversation?.login ?: with.login
+                val partner = WhisperPartner(login, conversation?.userId ?: with.userId)
+                // The conversation leaving after another one opened must not clear that one.
+                DisposableEffect(partner) {
+                    vm.showingWhisperConversation(partner)
+                    onDispose { vm.leftWhisperConversation(partner) }
+                }
                 // A conversation started by name has no row that asked for the picture yet.
                 LaunchedEffect(login) { vm.requestPictures(listOf(login)) }
                 val jump by vm.requestedWhisper.collectAsStateWithLifecycle()

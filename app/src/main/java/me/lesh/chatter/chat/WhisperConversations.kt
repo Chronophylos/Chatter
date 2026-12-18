@@ -50,6 +50,16 @@ fun conversationsOf(whispers: List<InboxWhisper>): List<WhisperConversation> {
 }
 
 /**
+ * The other person in a whisper conversation, known by user id, which survives a change of name,
+ * or by login while no whisper carries one.
+ */
+data class WhisperPartner(val login: String, val userId: String?) {
+    fun wrote(whisper: InboxWhisper): Boolean =
+        if (userId != null && whisper.userId != null) whisper.userId == userId
+        else whisper.login.equals(login, ignoreCase = true)
+}
+
+/**
  * The conversation with the person behind [login] and [userId]. An older login still finds them,
  * as from a notification posted before they changed their name.
  */
