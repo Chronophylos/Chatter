@@ -1036,8 +1036,8 @@ class ChatRepository(
         if (owner == null || owner != auth.account?.userId) return
         countUnreadFor(owner)
         _unreadMentions.update { it + (item.channel to (it[item.channel] ?: 0) + 1) }
-        // Muted channels still count mentions, without notifying.
-        if (item.channel in channelRepo.mutedChannels.value) return
+        // Muted channels and rules that silence still count mentions, without notifying.
+        if (item.channel in channelRepo.mutedChannels.value || item.silenced != null) return
         _mentionEvents.tryEmit(MentionEvent(item, seen = false, owner = owner))
     }
 

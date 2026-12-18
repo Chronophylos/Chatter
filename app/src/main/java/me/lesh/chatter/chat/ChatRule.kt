@@ -15,6 +15,21 @@ enum class RuleAction {
 
     /** Drop the message before it reaches the chat. */
     Hide,
+
+    /** Keep a mention highlighted and in the inbox, without a notification. */
+    Silence,
+
+    /**
+     * Not a mention, whatever made it one: the user's name in a link, a [Notify] rule, a reply in a
+     * followed thread. No notification, inbox entry or mention highlight.
+     */
+    Unmention,
+}
+
+/** What a [RuleAction.Silence] or [RuleAction.Unmention] rule took from a message. */
+enum class Silenced {
+    Notification,
+    Mention,
 }
 
 /**

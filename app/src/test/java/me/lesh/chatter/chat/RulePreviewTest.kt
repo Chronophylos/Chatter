@@ -21,7 +21,8 @@ class RulePreviewTest {
         author: String = "someone",
         channel: String = "forsen",
         saved: List<ChatRule> = emptyList(),
-    ) = RulePreview.of(edited, saved, channel, author, text)
+        mentions: MentionMatcher? = null,
+    ) = RulePreview.of(edited, saved, channel, author, text, mentions)
 
     @Test
     fun plainWordsMatchOnlyWholeWords() {
@@ -44,6 +45,24 @@ class RulePreviewTest {
             preview(rule("(?=a)a", regex = true), "a").outcome,
         )
         assertEquals(RuleResult.Shown, preview(rule("(open", regex = true), "(open").result)
+    }
+
+    @Test
+    fun aSilencedMentionSaysItDoesNotNotify() {
+        val notify = rule("giveaway", id = "saved", action = RuleAction.Notify)
+        val silence = rule("giveaway", action = RuleAction.Silence)
+        val unmention = rule("giveaway", action = RuleAction.Unmention)
+        assertEquals(RuleResult.Silent, preview(silence, "giveaway now", saved = listOf(notify)).result)
+        assertEquals(RuleResult.Shown, preview(unmention, "giveaway now", saved = listOf(notify)).result)
+    }
+
+    @Test
+    fun theUsersNameMakesTheSampleAMention() {
+        val mentions = MentionMatcher("lesh", emptyList())
+        val link = "get it on chatter.lesh.me"
+        assertEquals(RuleResult.Notifies, preview(rule("other"), link, mentions = mentions).result)
+        assertEquals(RuleResult.Shown, preview(rule("chatter.lesh.me", action = RuleAction.Unmention), link, mentions = mentions).result)
+        assertEquals(RuleResult.Silent, preview(rule("chatter.lesh.me", action = RuleAction.Silence), link, mentions = mentions).result)
     }
 
     @Test

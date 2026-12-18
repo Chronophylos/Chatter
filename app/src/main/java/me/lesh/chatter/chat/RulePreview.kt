@@ -15,7 +15,7 @@ sealed interface RuleOutcome {
 }
 
 /** What happens to a message once every rule ran over it. */
-enum class RuleResult { Shown, Highlighted, Notifies, Hidden }
+enum class RuleResult { Shown, Highlighted, Notifies, Silent, Hidden }
 
 /**
  * A rule tried on a made-up message, with the same [RuleEngine] the chat uses. [outcome] is the rule
@@ -25,11 +25,19 @@ class RulePreview(val outcome: RuleOutcome, val result: RuleResult) {
     companion object {
         /**
          * Tries [edited] on a message [author] wrote in [channel]. [saved] are the user's rules; a
-         * new rule goes last, as saving puts it there. The rule is tried as if it were on.
+         * new rule goes last, as saving puts it there. The rule is tried as if it were on. With
+         * [mentions], a message with the user's name or keywords is a mention, as in the chat.
          */
-        fun of(edited: ChatRule, saved: List<ChatRule>, channel: String, author: String, text: String): RulePreview {
+        fun of(
+            edited: ChatRule,
+            saved: List<ChatRule>,
+            channel: String,
+            author: String,
+            text: String,
+            mentions: MentionMatcher? = null,
+        ): RulePreview {
             val rule = edited.copy(pattern = edited.pattern.trim(), enabled = true)
-            val message = sample(channel, author, text)
+            val message = sample(channel, author, text).let { it.copy(isMention = mentions?.matches(it.text) == true) }
             val problem = if (rule.regex) RuleEngine.problem(rule.pattern) else null
             val outcome = when {
                 problem != null -> RuleOutcome.Unusable(problem)
@@ -41,6 +49,7 @@ class RulePreview(val outcome: RuleOutcome, val result: RuleResult) {
             val after = RuleEngine(all).apply(message)
             val result = when {
                 after == null -> RuleResult.Hidden
+                after.isMention && after.silenced != null -> RuleResult.Silent
                 after.isMention -> RuleResult.Notifies
                 after.highlight != null -> RuleResult.Highlighted
                 else -> RuleResult.Shown

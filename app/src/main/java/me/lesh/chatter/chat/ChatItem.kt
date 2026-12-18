@@ -195,6 +195,8 @@ data class ChatItem(
     /** Plain text, for copying and reply previews. */
     val text: String = "",
     val isMention: Boolean = false,
+    /** Set by a rule that silences. After [Silenced.Mention], nothing makes the message a mention again. */
+    val silenced: Silenced? = null,
     /** ARGB background from a matching highlight rule, or [MENTION_HIGHLIGHT]. */
     val highlight: Int? = null,
     /** Twitch's `first-msg`: the user's first message in this channel ever. */

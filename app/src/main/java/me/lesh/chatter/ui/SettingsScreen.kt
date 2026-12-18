@@ -85,6 +85,7 @@ import me.lesh.chatter.ui.pill.PillContent
 import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.ui.pill.showPill
 import me.lesh.chatter.R
+import me.lesh.chatter.chat.MentionMatcher
 import me.lesh.chatter.chat.PostSite
 import me.lesh.chatter.debug.AppLog
 import me.lesh.chatter.stats.Stats
@@ -448,6 +449,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             RuleEditorPage(
                 rule = editing,
                 savedRules = vm.rules.collectAsStateWithLifecycle().value,
+                mentions = remember(vm.ownLogin, settings.mentionKeywords) { MentionMatcher(vm.ownLogin, settings.mentionKeywords) },
                 loadedMessages = vm::messagesToTryRulesOn,
                 onSave = {
                     vm.saveRule(it)

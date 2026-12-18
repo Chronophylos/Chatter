@@ -256,11 +256,12 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
         }
     }
 
-    // Only mentions that arrive on screen; others vibrate through their notification.
+    // Only mentions that arrive on screen; others vibrate through their notification. One a rule
+    // silenced has no notification, so it does not vibrate here either.
     LaunchedEffect(lifecycleOwner, settings.haptics) {
         if (!settings.haptics) return@LaunchedEffect
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            vm.mentions.filter { it.seen }.collect {
+            vm.mentions.filter { it.seen && it.item.silenced == null }.collect {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             }
         }

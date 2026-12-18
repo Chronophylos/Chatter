@@ -97,6 +97,57 @@ class RuleEngineTest {
     }
 
     @Test
+    fun unmentionTakesAwayAMention() {
+        val engine = RuleEngine(listOf(rule("chatter.lesh.me", action = RuleAction.Unmention)))
+        val item = engine.apply(message("get it on chatter.lesh.me").copy(isMention = true))!!
+        assertFalse(item.isMention)
+        assertEquals(Silenced.Mention, item.silenced)
+        assertTrue("a message it does not match keeps its mention", engine.apply(message("hi lesh").copy(isMention = true))!!.isMention)
+    }
+
+    @Test
+    fun unmentionBeatsNotifyWhereverItStands() {
+        val notify = rule("giveaway", action = RuleAction.Notify, color = RED)
+        val unmention = rule("nightbot", target = RuleTarget.Author, action = RuleAction.Unmention)
+        listOf(listOf(notify, unmention), listOf(unmention, notify)).forEach { rules ->
+            val item = RuleEngine(rules).apply(message("giveaway starting", login = "nightbot"))!!
+            assertFalse(item.isMention)
+            assertNull("no highlight from the notify rule either", item.highlight)
+        }
+    }
+
+    @Test
+    fun unmentionKeepsAHighlightAndLosesToHide() {
+        val highlight = RuleEngine(listOf(rule("drop", color = RED), rule("drop", action = RuleAction.Unmention)))
+        assertEquals(RED, highlight.apply(message("drop"))?.highlight)
+        val hide = RuleEngine(listOf(rule("drop", action = RuleAction.Unmention), rule("drop", action = RuleAction.Hide)))
+        assertNull(hide.apply(message("drop")))
+    }
+
+    @Test
+    fun silenceKeepsTheMentionWithoutANotification() {
+        val rules = listOf(rule("giveaway", action = RuleAction.Silence), rule("giveaway", action = RuleAction.Notify))
+        val item = RuleEngine(rules).apply(message("giveaway starting"))!!
+        assertTrue(item.isMention)
+        assertEquals(Silenced.Notification, item.silenced)
+    }
+
+    @Test
+    fun silenceMakesNoMention() {
+        val item = RuleEngine(listOf(rule("giveaway", action = RuleAction.Silence))).apply(message("giveaway starting"))!!
+        assertFalse(item.isMention)
+        assertNull(item.highlight)
+    }
+
+    @Test
+    fun unmentionBeatsSilence() {
+        val rules = listOf(rule("drop", action = RuleAction.Silence), rule("drop", action = RuleAction.Unmention))
+        val item = RuleEngine(rules).apply(message("drop").copy(isMention = true))!!
+        assertFalse(item.isMention)
+        assertEquals(Silenced.Mention, item.silenced)
+    }
+
+    @Test
     fun rulesCanBeLimitedToOneChannel() {
         val engine = RuleEngine(listOf(rule("drop", action = RuleAction.Hide, channel = "forsen")))
         assertNull(engine.apply(message("drop", channel = "forsen")))
