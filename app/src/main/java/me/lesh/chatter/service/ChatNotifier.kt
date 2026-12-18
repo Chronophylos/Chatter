@@ -214,7 +214,7 @@ class ChatNotifier(
             AppLog.d(TAG, "${items.size} mention(s) not shown: the account changed")
             return
         }
-        post(items, icon, account = owner)
+        post(items, icon, account = owner, alert = true)
     }
 
     /**
@@ -275,10 +275,11 @@ class ChatNotifier(
     }
 
     /**
-     * [items] are lines of one channel. A reply goes out as [account].
+     * [items] are lines of one channel. A reply goes out as [account]. Without [alert] an update
+     * makes no sound: Android plays it again for every update that does not say otherwise.
      */
     @Synchronized
-    private fun post(items: List<ChatItem>, icon: IconCompat, account: String? = activeAccount()) {
+    private fun post(items: List<ChatItem>, icon: IconCompat, account: String? = activeAccount(), alert: Boolean = false) {
         val item = items.last()
         val lines = recent.getOrPut(item.channel) { ArrayDeque() }
         lines.addAll(items)
@@ -315,6 +316,7 @@ class ChatNotifier(
             .setLocusId(LocusIdCompat(shortcutId))
             .setContentIntent(openChannelIntent(context, item.channel, jumpTo))
             .addAction(replyAction(item.channel, account))
+            .setOnlyAlertOnce(!alert)
             .apply { if (settings.value.bubbles) setBubbleMetadata(bubbleMetadata(item.channel, icon, jumpTo)) }
             .build()
         try {
@@ -375,6 +377,7 @@ class ChatNotifier(
             name = chatterName(whisper.displayName, whisper.login, settings.value.nameStyle, nicknameOf(whisper.login)),
             userId = whisper.userId,
             line = WhisperConversations.Line(whisper.text, whisper.timestamp, own = false),
+            alert = true,
         )
     }
 
@@ -413,7 +416,7 @@ class ChatNotifier(
 
     /** Under the same lock as [clearConversations], so nothing is posted after it cleared. */
     @Synchronized
-    private fun addWhisperLine(owner: String?, login: String, name: String?, userId: String?, line: WhisperConversations.Line) {
+    private fun addWhisperLine(owner: String?, login: String, name: String?, userId: String?, line: WhisperConversations.Line, alert: Boolean = false) {
         val thread = whisperThreads.add(owner, login, name, userId, line) ?: return
         val key = login.lowercase()
 
@@ -431,6 +434,8 @@ class ChatNotifier(
             .setAutoCancel(true)
             .setContentIntent(openWhispersIntent(key))
             .addAction(whisperReplyAction(login, thread.userId, thread.owner))
+            // As for mentions: only a new whisper sounds, not the user's answer.
+            .setOnlyAlertOnce(!alert)
             // On a lock screen that hides private content, only "a new whisper" is shown.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
