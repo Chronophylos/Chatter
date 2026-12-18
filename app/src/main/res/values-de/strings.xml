@@ -777,7 +777,11 @@
     <string name="uploader_link_hint">z. B. data.link</string>
     <string name="uploader_delete">Lösch-Link in der Antwort (optional)</string>
     <string name="uploader_delete_hint">z. B. data.delete</string>
-    <string name="uploads_kept">Behält deine letzten 10 Uploads</string>
+    <string name="uploads_keep">Behaltene Uploads</string>
+    <string name="uploads_keep_last">Die letzten %1$s</string>
+    <string name="uploads_keep_fewer_text">Links und Vorschauen verschwinden aus dieser Liste. Die Bilder bleiben online, und Chatter kann sie danach nicht mehr löschen.</string>
+    <string name="uploads_keep_fewer_remove">Entfernen</string>
+    <string name="uploads_show_more">Mehr anzeigen</string>
     <string name="uploads_empty">Hochgeladene Bilder erscheinen hier.</string>
     <string name="upload_copy">Link kopieren</string>
     <string name="upload_delete">Löschen</string>
@@ -1234,6 +1238,14 @@
     <plurals name="settings_hidden_emotes_count">
         <item quantity="one">%1$d Emote</item>
         <item quantity="other">%1$d Emotes</item>
+    </plurals>
+    <plurals name="uploads_keep_fewer_title">
+        <item quantity="one">Den ältesten Upload entfernen?</item>
+        <item quantity="other">Die %1$s ältesten Uploads entfernen?</item>
+    </plurals>
+    <plurals name="storage_recent_uploads_hint">
+        <item quantity="one">Vorschau von bis zu %1$s Bild</item>
+        <item quantity="other">Vorschauen von bis zu %1$s Bildern</item>
     </plurals>
     <plurals name="settings_recent_uploads_count">
         <item quantity="one">%1$d Bild</item>

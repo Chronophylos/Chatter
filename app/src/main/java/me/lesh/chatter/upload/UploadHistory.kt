@@ -37,8 +37,8 @@ data class RecentUpload(
 )
 
 /**
- * The last [MAX] pictures uploaded, each with a small preview, so they can be copied or deleted
- * again. It stays on this phone: the folder is outside the settings backup and the transfer to a
+ * The last pictures uploaded, as many as [keep] says, each with a preview of 3 to 8 KB, so they can
+ * be copied or deleted again: under 10 MB at the most, 1,000. It stays on this phone: the folder is outside the settings backup and the transfer to a
  * new phone (data_extraction_rules.xml lists only what moves), and a deletion link never goes into
  * the log, since it deletes the picture.
  *
@@ -51,6 +51,8 @@ class UploadHistory(
     private val dir: File,
     scope: CoroutineScope,
     unsaved: UnsavedChanges = UnsavedChanges(),
+    /** How many to keep, read at each upload; one of [KEEP_OPTIONS]. */
+    private val keep: suspend () -> Int = { DEFAULT_KEEP },
     private val makePreview: (Picture, File) -> Unit = ::writePreview,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
@@ -60,7 +62,7 @@ class UploadHistory(
     private val _uploads = MutableStateFlow<List<RecentUpload>>(emptyList())
     val uploads: StateFlow<List<RecentUpload>> = _uploads.asStateFlow()
     private val lock = Mutex()
-    private val file = WholeTextFile(File(dir, "history.json"), unsaved)
+    private val file = WholeTextFile(File(dir, LIST_FILE), unsaved)
 
     init {
         scope.launch(io) {
@@ -71,7 +73,7 @@ class UploadHistory(
     /** The small picture shown for [upload]; missing if it could not be made. */
     fun preview(upload: RecentUpload): File = File(dir, "${upload.id}.jpg")
 
-    /** Keeps [uploaded], with a preview of [picture], and lets the oldest go past [MAX]. */
+    /** Keeps [uploaded], with a preview of [picture], and lets the oldest go past [keep]. */
     suspend fun add(picture: Picture, uploaded: UploadedPicture, site: String): RecentUpload = withContext(io) {
         lock.withLock {
             loadOnce()
@@ -79,12 +81,26 @@ class UploadHistory(
             val upload = RecentUpload(UUID.randomUUID().toString(), uploaded.link, site, uploaded.deletion, now())
             // Without a preview the entry still holds the link, which is what matters.
             runCatching { makePreview(picture, preview(upload)) }
-            val all = listOf(upload) + _uploads.value
-            // A preview leaves with its entry; the picture on the site stays.
-            all.drop(MAX).forEach { preview(it).delete() }
-            save(all.take(MAX))
+            saveAtMost(keep(), listOf(upload) + _uploads.value)
             upload
         }
+    }
+
+    /** Forgets all but the newest [count], for when fewer are to be kept. */
+    suspend fun keepAtMost(count: Int) = withContext(io) {
+        lock.withLock {
+            loadOnce()
+            if (_uploads.value.size > count) saveAtMost(count, _uploads.value)
+        }
+    }
+
+    /** The bytes the list and its previews take; the folder also holds the user's upload sites. */
+    fun size(): Long = dir.listFiles { f -> f.name == LIST_FILE || f.extension == "jpg" }.orEmpty().sumOf { it.length() }
+
+    private fun saveAtMost(count: Int, uploads: List<RecentUpload>) {
+        // A preview leaves with its entry; the picture on the site stays.
+        uploads.drop(count).forEach { preview(it).delete() }
+        save(uploads.take(count))
     }
 
     /** Forgets [id], after it was deleted from its site. */
@@ -162,8 +178,10 @@ class UploadHistory(
     }
 
     companion object {
-        const val MAX = 10
+        val KEEP_OPTIONS = listOf(10, 50, 100, 250, 500, 1000)
+        const val DEFAULT_KEEP = 50
         private const val TAG = "UploadHistory"
+        private const val LIST_FILE = "history.json"
         private const val MARK = UploaderSecrets.MARK
         private const val PREVIEW_PX = 192
         private const val PREVIEW_QUALITY = 80

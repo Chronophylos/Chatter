@@ -63,7 +63,6 @@ import kotlinx.coroutines.launch
  *
  * [preview] draws what a label cannot say, next to each option and next to the current value.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun <T> ChoiceItem(
     title: Int,
@@ -75,8 +74,6 @@ internal fun <T> ChoiceItem(
     preview: (@Composable RowScope.(T) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    val sheet = rememberModalBottomSheetState()
-    val scope = rememberCoroutineScope()
 
     ListItem(
         headlineContent = { Text(stringResource(title)) },
@@ -96,16 +93,32 @@ internal fun <T> ChoiceItem(
         colors = transparentItem(),
         modifier = Modifier.tileClickable { open = true },
     )
-    if (!open) return
+    if (open) ChoiceSheet(title, value, options, label, onPick, onDismiss = { open = false }, hint, preview)
+}
 
+/** The options of a [ChoiceItem] in a sheet, for a choice opened from elsewhere, such as an icon in the top bar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun <T> ChoiceSheet(
+    title: Int,
+    value: T,
+    options: List<T>,
+    label: @Composable (T) -> String,
+    onPick: (T) -> Unit,
+    onDismiss: () -> Unit,
+    hint: Int? = null,
+    preview: (@Composable RowScope.(T) -> Unit)? = null,
+) {
+    val sheet = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
     // Picking closes the sheet.
     val pick = { option: T ->
         onPick(option)
-        scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) open = false }
+        scope.launch { sheet.hide() }.invokeOnCompletion { if (!sheet.isVisible) onDismiss() }
         Unit
     }
     ModalBottomSheet(
-        onDismissRequest = { open = false },
+        onDismissRequest = onDismiss,
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {

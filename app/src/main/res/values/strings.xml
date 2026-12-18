@@ -781,7 +781,11 @@
     <string name="uploader_link_hint">e.g. data.link</string>
     <string name="uploader_delete">Deletion link in the response (optional)</string>
     <string name="uploader_delete_hint">e.g. data.delete</string>
-    <string name="uploads_kept">Keeps your last 10 uploads</string>
+    <string name="uploads_keep">Uploads kept</string>
+    <string name="uploads_keep_last">Last %1$s</string>
+    <string name="uploads_keep_fewer_text">Links and previews leave this list. The images stay online, and Chatter can no longer delete them.</string>
+    <string name="uploads_keep_fewer_remove">Remove</string>
+    <string name="uploads_show_more">Show more</string>
     <string name="uploads_empty">Images you upload appear here.</string>
     <string name="upload_copy">Copy link</string>
     <string name="upload_delete">Delete</string>
@@ -1251,6 +1255,14 @@
     <plurals name="settings_hidden_emotes_count">
         <item quantity="one">%1$d emote</item>
         <item quantity="other">%1$d emotes</item>
+    </plurals>
+    <plurals name="uploads_keep_fewer_title">
+        <item quantity="one">Remove the oldest upload?</item>
+        <item quantity="other">Remove the %1$s oldest uploads?</item>
+    </plurals>
+    <plurals name="storage_recent_uploads_hint">
+        <item quantity="one">Preview of up to %1$s image</item>
+        <item quantity="other">Previews of up to %1$s images</item>
     </plurals>
     <plurals name="settings_recent_uploads_count">
         <item quantity="one">%1$d image</item>

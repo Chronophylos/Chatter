@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +38,7 @@ import me.lesh.chatter.stats.Stats
 import me.lesh.chatter.stats.Traffic
 import me.lesh.chatter.storage.StorageReport
 import me.lesh.chatter.ui.MainViewModel
+import java.text.NumberFormat
 
 /** What Chatter keeps on the phone and what it downloads; the cache can be cleared here. */
 @Composable
@@ -49,7 +51,7 @@ internal fun StoragePage(settings: Settings, vm: MainViewModel) {
 
     val saving by vm.saveData.collectAsStateWithLifecycle()
     MobileDataGroup(settings.mobileData, saving, vm::setMobileData)
-    StorageGroup(report, clearing) {
+    StorageGroup(report, settings.recentUploadsKept, clearing) {
         clearing = true
         scope.launch {
             vm.clearCache()
@@ -65,7 +67,7 @@ internal fun StoragePage(settings: Settings, vm: MainViewModel) {
 
 /** The space Chatter takes, in total and by part. [report] is null while measuring. */
 @Composable
-internal fun StorageGroup(report: StorageReport?, clearing: Boolean, onClear: () -> Unit) {
+internal fun StorageGroup(report: StorageReport?, recentUploadsKept: Int, clearing: Boolean, onClear: () -> Unit) {
     val total = report?.total
     SettingsGroup(R.string.storage_group) {
         item { TotalRow(total, stringResource(R.string.storage_total)) }
@@ -87,6 +89,13 @@ internal fun StorageGroup(report: StorageReport?, clearing: Boolean, onClear: ()
         item { SizeRow(R.string.storage_logs, stringResource(R.string.storage_logs_hint), report?.logs, total) }
         item { SizeRow(R.string.storage_saved_messages, stringResource(R.string.storage_saved_messages_hint), report?.savedMessages, total) }
         item { SizeRow(R.string.storage_whispers, stringResource(R.string.storage_whispers_hint), report?.whispers, total) }
+        item {
+            SizeRow(
+                R.string.settings_recent_uploads,
+                pluralStringResource(R.plurals.storage_recent_uploads_hint, recentUploadsKept, NumberFormat.getIntegerInstance().format(recentUploadsKept)),
+                report?.recentUploads, total,
+            )
+        }
         item { SizeRow(R.string.storage_app, stringResource(R.string.storage_app_hint), report?.app, total) }
     }
 }

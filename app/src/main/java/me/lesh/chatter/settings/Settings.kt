@@ -8,6 +8,7 @@ import me.lesh.chatter.chat.SiteIconSource
 import me.lesh.chatter.emotes.EmoteProvider
 import me.lesh.chatter.ui.theme.NameColorPalette
 import me.lesh.chatter.upload.PresetUploader
+import me.lesh.chatter.upload.UploadHistory
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -160,6 +161,8 @@ data class Settings(
     val uploader: String = PresetUploader.Nuuls.id,
     /** Take location, camera and time out of a picture before it is uploaded. */
     val removePictureInfo: Boolean = true,
+    /** How many uploads Recent uploads keeps, one of [UploadHistory.KEEP_OPTIONS]. */
+    val recentUploadsKept: Int = UploadHistory.DEFAULT_KEEP,
     /** Show the GIFs subs post instead of their title. */
     val showGifs: Boolean = true,
     /** Sites whose links to a post are shown as a card; each post is fetched from that site. */

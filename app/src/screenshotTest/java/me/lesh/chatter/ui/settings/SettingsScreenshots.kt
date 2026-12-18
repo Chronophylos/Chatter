@@ -111,16 +111,16 @@ private const val MB = 1_000_000L
 
 private val SAMPLE_STORAGE = StorageReport(
     images = 104 * MB, emoteLists = 1_600_000, botCommands = 91_000, sevenTvNames = 120_000,
-    saved = 8 * MB, logs = 1_800_000, savedMessages = 623, whispers = 48_000, app = 69 * MB,
+    saved = 8 * MB, logs = 1_800_000, savedMessages = 623, whispers = 48_000, recentUploads = 530_000, app = 69 * MB,
 )
 
 @PreviewTest @Preview(widthDp = 411)
-@Composable fun StorageLight() = Page(dark = false) { StorageGroup(SAMPLE_STORAGE, clearing = false, onClear = {}) }
+@Composable fun StorageLight() = Page(dark = false) { StorageGroup(SAMPLE_STORAGE, recentUploadsKept = 50, clearing = false, onClear = {}) }
 
 @PreviewTest @Preview(widthDp = 360, heightDp = 840, locale = "de")
 @Composable fun StorageGerman() = SettingsSubmenu(R.string.settings_storage) {
     MobileDataGroup(MobileData.Normal, saving = false) {}
-    StorageGroup(SAMPLE_STORAGE, clearing = false, onClear = {})
+    StorageGroup(SAMPLE_STORAGE, recentUploadsKept = 50, clearing = false, onClear = {})
 }
 
 @PreviewTest @Preview(widthDp = 411)

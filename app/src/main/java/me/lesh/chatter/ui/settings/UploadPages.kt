@@ -27,6 +27,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,7 +44,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -57,11 +57,13 @@ import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 import me.lesh.chatter.ui.UploaderIcon
 import me.lesh.chatter.upload.RecentUpload
+import me.lesh.chatter.upload.UploadHistory
 import me.lesh.chatter.upload.UploadHost
 import me.lesh.chatter.upload.CustomUploader
 import me.lesh.chatter.upload.PresetUploader
 import me.lesh.chatter.upload.UploadAnswer
 import me.lesh.chatter.upload.UploadTarget
+import java.text.NumberFormat
 
 /** Upload destination, privacy and recent pictures. */
 internal fun GroupScope.sendingPictures(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
@@ -342,6 +344,46 @@ private fun UploaderField(
     )
 }
 
+/** Rows added per tap on Show more: the page lays out every row it shows, and up to 1,000 are kept. */
+private const val ROWS_AT_ONCE = 50
+
+/**
+ * How many recent uploads are kept, in the top bar of their page. Keeping fewer than are there
+ * asks first, as the oldest go with their links to delete them.
+ */
+@Composable
+internal fun RecentUploadsKeptAction(settings: Settings, vm: MainViewModel) {
+    val uploads by vm.recentUploads.collectAsStateWithLifecycle()
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    // A smaller number picked while more are kept, waiting for the user to confirm.
+    var keepFewer by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    IconButton(onClick = { choosing = true }) {
+        Icon(painterResource(R.drawable.ic_tune), contentDescription = stringResource(R.string.uploads_keep))
+    }
+    if (choosing) {
+        ChoiceSheet(
+            title = R.string.uploads_keep,
+            value = settings.recentUploadsKept,
+            options = UploadHistory.KEEP_OPTIONS,
+            label = { stringResource(R.string.uploads_keep_last, NumberFormat.getIntegerInstance().format(it)) },
+            onPick = { if (it < uploads.size) keepFewer = it else vm.setRecentUploadsKept(it) },
+            onDismiss = { choosing = false },
+        )
+    }
+    keepFewer?.let { count ->
+        val leaving = uploads.size - count
+        FormSheet(
+            title = pluralStringResource(R.plurals.uploads_keep_fewer_title, leaving, NumberFormat.getIntegerInstance().format(leaving)),
+            text = stringResource(R.string.uploads_keep_fewer_text),
+            confirmLabel = stringResource(R.string.uploads_keep_fewer_remove),
+            destructive = true,
+            onConfirm = { vm.setRecentUploadsKept(count) },
+            onDismiss = { keepFewer = null },
+        )
+    }
+}
+
 /**
  * The last pictures uploaded, one row each: preview, link, copy and, where the site allows,
  * delete. A tap opens the picture in the browser.
@@ -353,6 +395,7 @@ internal fun RecentUploadsPage(vm: MainViewModel) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    var shown by rememberSaveable { mutableIntStateOf(ROWS_AT_ONCE) }
     val open = { url: String -> context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 
     if (uploads.isEmpty()) {
@@ -363,8 +406,8 @@ internal fun RecentUploadsPage(vm: MainViewModel) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         )
     } else {
-        SettingsGroup {
-            uploads.forEach { upload ->
+        SettingsGroup(scrollToNewTiles = false) {
+            uploads.take(shown).forEach { upload ->
                 item {
                     ListItem(
                         leadingContent = { Preview(upload, vm, 40) },
@@ -394,13 +437,11 @@ internal fun RecentUploadsPage(vm: MainViewModel) {
                 }
             }
         }
-        Text(
-            stringResource(R.string.uploads_kept),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (uploads.size > shown) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                OutlinedButton(onClick = { shown += ROWS_AT_ONCE }) { Text(stringResource(R.string.uploads_show_more)) }
+            }
+        }
     }
 
     uploads.firstOrNull { it.id == deleting }?.let { upload ->

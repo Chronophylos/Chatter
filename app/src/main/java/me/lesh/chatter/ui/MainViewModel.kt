@@ -1617,6 +1617,10 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun setChatAboveLinks(v: Boolean) = saveSetting { setChatAboveLinks(v) }
     fun setUploader(v: UploadTarget) = saveSetting { setUploader(v.id) }
     fun setRemovePictureInfo(v: Boolean) = saveSetting { setRemovePictureInfo(v) }
+    fun setRecentUploadsKept(v: Int) = viewModelScope.launch {
+        c.settings.setRecentUploadsKept(v)
+        c.uploadHistory.keepAtMost(v)
+    }
 
     /** The upload sites, the user's own ones and the keys given to the preset ones. */
     val uploaderSetup = c.uploaders.setup
