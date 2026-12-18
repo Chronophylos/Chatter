@@ -199,4 +199,98 @@ class EventSubClientTest {
         runCurrent()
         assertTrue(events.isEmpty())
     }
+
+    @Test
+    fun anotherNetworkStartsTheSessionOver() = runTest {
+        val client = client()
+        client.setNetwork(WIFI)
+        client.update("me", listOf(sub("channel.moderate")))
+        val first = sockets.opened.single()
+        first.receive(welcome("s1"))
+        runCurrent()
+        client.setNetwork(WIFI)
+        assertEquals("the same network keeps the socket", 1, sockets.opened.size)
+        // Android reports mobile data before, or without, losing Wi-Fi.
+        client.setNetwork(MOBILE)
+        assertTrue(first.closed)
+        sockets.opened.last().receive(welcome("s2"))
+        runCurrent()
+        assertEquals(listOf("channel.moderate" to "s1", "channel.moderate" to "s2"), apis.getValue("me").subscribed)
+    }
+
+    @Test
+    fun aFlappingNetworkWaitsHalfAMinuteBetweenRounds() = runTest {
+        val client = client()
+        client.setNetwork(WIFI)
+        client.update("me", listOf(sub("channel.moderate")))
+        client.setNetwork(MOBILE)
+        assertEquals(2, sockets.opened.size)
+        sockets.opened.last().receive(welcome("s2"))
+        pass(5_000)
+        client.setNetwork(WIFI)
+        client.setNetwork(MOBILE)
+        client.setNetwork(WIFI)
+        assertEquals(2, sockets.opened.size)
+        pass(25_000 - 1)
+        assertEquals(2, sockets.opened.size)
+        pass(1)
+        assertEquals(3, sockets.opened.size)
+    }
+
+    @Test
+    fun aSwitchBackWithinTheWaitKeepsTheSocket() = runTest {
+        val client = client()
+        client.setNetwork(WIFI)
+        client.update("me", listOf(sub("channel.moderate")))
+        client.setNetwork(MOBILE)
+        sockets.opened.last().receive(welcome("s2"))
+        pass(5_000)
+        client.setNetwork(WIFI)
+        client.setNetwork(MOBILE)
+        pass(60_000)
+        assertEquals(2, sockets.opened.size)
+    }
+
+    @Test
+    fun anotherNetworkEndsTheWaitAfterAFailure() = runTest {
+        val client = client()
+        client.setNetwork(WIFI)
+        client.update("me", listOf(sub("channel.moderate")))
+        repeat(5) {
+            val socket = sockets.opened.last()
+            socket.listener.onFailure(socket, RuntimeException("no route"), null)
+            pass(70_000)
+        }
+        val failed = sockets.opened.last()
+        failed.listener.onFailure(failed, RuntimeException("no route"), null)
+        val before = sockets.opened.size
+        client.setNetwork(MOBILE)
+        assertEquals(before + 1, sockets.opened.size)
+    }
+
+    @Test
+    fun aMovedSessionKeepsTheNetworkItMovedOn() = runTest {
+        val client = client()
+        client.setNetwork(WIFI)
+        client.update("me", listOf(sub("channel.moderate")))
+        client.setNetwork(MOBILE)
+        val onMobile = sockets.opened.last()
+        onMobile.receive(welcome("s2"))
+        pass(5_000)
+        client.setNetwork(WIFI)
+        onMobile.receive(
+            """{"metadata":{"message_id":"r","message_type":"session_reconnect"},
+               "payload":{"session":{"id":"s2","reconnect_url":"wss://eventsub.wss.twitch.tv/ws?id=next"}}}"""
+        )
+        val moved = sockets.opened.last()
+        moved.receive(welcome("s2"))
+        pass(60_000)
+        assertFalse("the moved socket is on Wi-Fi already", moved.closed)
+        assertEquals(3, sockets.opened.size)
+    }
+
+    private companion object {
+        const val WIFI = 100L
+        const val MOBILE = 200L
+    }
 }

@@ -786,7 +786,7 @@ class AppContainer(
             logNetwork(caps)
             irc.setNetwork(up = network != null, validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
             sevenTvEvents.setNetwork(up = network != null)
-            eventSub.setNetwork(up = network != null)
+            eventSub.setNetwork(network?.networkHandle)
         }
         tellChat(cm.activeNetwork)
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -802,7 +802,7 @@ class AppContainer(
                 logNetwork(caps)
                 irc.setNetwork(up = true, validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
                 sevenTvEvents.setNetwork(up = true)
-                eventSub.setNetwork(up = true)
+                eventSub.setNetwork(network.networkHandle)
                 dataSaving.networkChanged()
             }
         })
