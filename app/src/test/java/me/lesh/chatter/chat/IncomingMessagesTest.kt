@@ -737,11 +737,11 @@ class IncomingMessagesTest {
     @Test
     fun aConversationWithoutAUserIdFindsItsWhispersByLogin() {
         val partner = WhisperPartner("someone", userId = null)
-        assertTrue(partner.wrote(InboxWhisper(id = "1", login = "Someone", userId = "7", displayName = "Someone", text = "hi", timestamp = 0)))
-        assertFalse(partner.wrote(InboxWhisper(id = "2", login = "other", userId = "8", displayName = "Other", text = "hi", timestamp = 0)))
+        assertTrue(partner.isWith(InboxWhisper(id = "1", login = "Someone", userId = "7", displayName = "Someone", text = "hi", timestamp = 0)))
+        assertFalse(partner.isWith(InboxWhisper(id = "2", login = "other", userId = "8", displayName = "Other", text = "hi", timestamp = 0)))
         assertTrue(
             "a renamed person keeps their conversation",
-            WhisperPartner("old", "7").wrote(InboxWhisper(id = "3", login = "new", userId = "7", displayName = "New", text = "hi", timestamp = 0)),
+            WhisperPartner("old", "7").isWith(InboxWhisper(id = "3", login = "new", userId = "7", displayName = "New", text = "hi", timestamp = 0)),
         )
     }
 

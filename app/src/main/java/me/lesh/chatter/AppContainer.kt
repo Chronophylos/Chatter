@@ -400,7 +400,9 @@ class AppContainer(
 
     // Needs the image loader: mention notifications use the channel avatar as icon.
     private val channelIcons = ChannelIcons(context, channels, imageLoader)
-    val notifier = ChatNotifier(context, channels, helix, settings.settings, channelIcons, dataSaving.active, nicknames::nicknameOf) { auth.account?.userId }
+    val notifier = ChatNotifier(
+        context, channels, helix, settings.settings, channelIcons, dataSaving.active, nicknames::nicknameOf, whisperInbox::whispersWith,
+    ) { auth.account?.userId }
     private val shortcuts = ChannelShortcuts(
         context, channels.identities, auth.state.map { it is AuthState.LoggedIn }.distinctUntilChanged(), channelIcons, scope,
     )
@@ -566,12 +568,12 @@ class AppContainer(
         }
         // A whisper already names its account; the active one may have changed since it arrived.
         scope.launch {
-            chat.whispers.collect { (whisper, emotesOnly) ->
+            chat.whispers.collect { (whisper, emotesOnly, announce) ->
                 if (emotesOnly) {
                     whisperInbox.addEmotes(whisper)
                 } else {
                     AppLog.d("Chat", "Whisper arrived")
-                    whisperInbox.add(whisper)
+                    whisperInbox.add(whisper, announce)
                 }
             }
         }

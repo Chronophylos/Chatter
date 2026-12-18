@@ -57,5 +57,5 @@ class ChatWindows {
      * Whether [whisper] would be seen right away: its conversation is open in the app. The list of
      * conversations does not count, as a new whisper there only adds to a count.
      */
-    fun isReading(whisper: InboxWhisper): Boolean = appVisible && whisperConversation.value?.wrote(whisper) == true
+    fun isReading(whisper: InboxWhisper): Boolean = appVisible && whisperConversation.value?.isWith(whisper) == true
 }

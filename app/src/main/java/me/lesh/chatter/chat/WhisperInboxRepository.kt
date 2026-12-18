@@ -9,10 +9,13 @@ import me.lesh.chatter.irc.IrcMessage
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.decodeStored
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -80,8 +83,11 @@ data class InboxWhisper(
     }
 }
 
-/** What the chat hands the inbox: a whisper to keep, or with [emotesOnly] the emotes of one it keeps. */
-data class WhisperForInbox(val whisper: InboxWhisper, val emotesOnly: Boolean = false)
+/**
+ * What the chat hands the inbox: a whisper to keep, or with [emotesOnly] the emotes of one it keeps.
+ * With [announce] the whisper gets a notification once it is kept.
+ */
+data class WhisperForInbox(val whisper: InboxWhisper, val emotesOnly: Boolean = false, val announce: Boolean = false)
 
 /** Every whisper received, newest first, kept across restarts. */
 class WhisperInboxRepository(
@@ -112,20 +118,38 @@ class WhisperInboxRepository(
         .map { list -> list.count { !it.read } }
         .stateIn(scope, SharingStarted.Eagerly, 0)
 
+    private val _arrivals = MutableSharedFlow<InboxWhisper>(extraBufferCapacity = 16)
+    /**
+     * Whispers to be announced, each once it is kept, so its notification can be built from the
+     * inbox. A copy that came again is not announced twice.
+     */
+    val arrivals: SharedFlow<InboxWhisper> = _arrivals
+
     /**
      * Keeps [whisper] for its [InboxWhisper.owner], whichever account is active by now. Checked in
      * the same write as the store, so an account removed meanwhile gets nothing: its
      * [forget] has run already, or will run after this.
      */
-    suspend fun add(whisper: InboxWhisper) = update { list ->
-        val account = whisper.owner
-        when {
-            account == null || account !in accounts.value -> list
-            // Whisper ids are per thread, so the same id can occur for another account.
-            list.any { it.id == whisper.id && it.owner == account } -> list
-            else -> (listOf(whisper) + list).take(LIMIT)
+    suspend fun add(whisper: InboxWhisper, announce: Boolean = false) {
+        var kept = false
+        update { list ->
+            val account = whisper.owner
+            when {
+                account == null || account !in accounts.value -> list
+                // Whisper ids are per thread, so the same id can occur for another account.
+                list.any { it.id == whisper.id && it.owner == account } -> list
+                else -> (listOf(whisper) + list).take(LIMIT).also { kept = true }
+            }
         }
+        if (kept && announce) _arrivals.emit(whisper)
     }
+
+    /**
+     * Everything [owner] exchanged with [partner], newest first, read from the store rather than
+     * [whispers], which can lag a moment behind a write.
+     */
+    suspend fun whispersWith(owner: String, partner: WhisperPartner): List<InboxWhisper> =
+        decode(store.data.first()[WHISPERS]).orEmpty().filter { it.owner == owner && partner.isWith(it) }
 
     /**
      * Gives the whisper kept under [whisper]'s id and owner the emotes it lacked, which IRC's copy

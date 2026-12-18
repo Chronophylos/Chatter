@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
@@ -26,6 +27,7 @@ import me.lesh.chatter.channels.ChannelRepository
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.InboxWhisper
 import me.lesh.chatter.chat.MessageKind
+import me.lesh.chatter.chat.WhisperPartner
 import me.lesh.chatter.chat.chatterName
 import me.lesh.chatter.net.HelixApi
 import me.lesh.chatter.net.HelixStream
@@ -48,6 +50,8 @@ import me.lesh.chatter.util.runCatchingCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -56,7 +60,7 @@ import java.util.concurrent.ConcurrentHashMap
  * A mention notification is a conversation with a long-lived shortcut for its channel, so Android
  * shows it in the conversation section and can float it as a bubble. Whispers get no shortcut:
  * there is no whisper screen for a bubble, and the senders would crowd the channels out of the
- * people space.
+ * people space. A whisper notification shows what the inbox keeps; see [notifyWhisper].
  */
 class ChatNotifier(
     private val context: Context,
@@ -68,6 +72,8 @@ class ChatNotifier(
     private val saveData: StateFlow<Boolean>,
     /** The nickname the user gave a login, if any. */
     private val nicknameOf: (String?) -> String?,
+    /** See [me.lesh.chatter.chat.WhisperInboxRepository.whispersWith]. */
+    private val whispersWith: suspend (owner: String, partner: WhisperPartner) -> List<InboxWhisper>,
     /**
      * The active account's user id, read from the login itself rather than a flow derived from it,
      * which lags behind an account switch.
@@ -87,7 +93,8 @@ class ChatNotifier(
     private val conversations = HashMap<String, Pair<String, IconCompat>>()
     /** The newest mention in each channel's notification, by id; a tap scrolls to it. */
     private val jumpTargets = HashMap<String, String>()
-    private val whisperThreads = WhisperConversations(activeAccount)
+    /** Keeps a whisper notification's update from crossing another's read of the inbox. */
+    private val whisperLock = Mutex()
 
     fun createChannels() {
         nm.createNotificationChannel(
@@ -361,41 +368,47 @@ class ChatNotifier(
     }
 
     // ---- Whispers --------------------------------------------------------------------------
+    //
+    // A whisper notification is built from the inbox, so it holds what arrived before the app
+    // restarted and the answers written in the app. Who has one up, and as which account, is kept
+    // in the notification's own extras.
 
-    /**
-     * Posts or extends the conversation with the sender, if the account the whisper was sent to is
-     * still the active one; see [WhisperConversations].
-     */
+    /** Posts the conversation with [whisper]'s sender with a sound; the inbox keeps it already. */
     suspend fun notifyWhisper(whisper: InboxWhisper) {
         AppLog.d(TAG, "Whisper notification")
+        val owner = whisper.owner ?: return
         if (!manager.areNotificationsEnabled()) return
         // Fills the cache for this sender; older lines use what is cached.
         loadSenderIcons(listOf(whisper.login))
-        addWhisperLine(
-            owner = whisper.owner,
-            login = whisper.login,
-            name = chatterName(whisper.displayName, whisper.login, settings.value.nameStyle, nicknameOf(whisper.login)),
-            userId = whisper.userId,
-            line = WhisperConversations.Line(whisper.text, whisper.timestamp, own = false),
-            alert = true,
-        )
+        postWhisper(owner, WhisperPartner(whisper.login.lowercase(), whisper.userId), alert = true)
     }
 
-    /** Shows an answer [account] sent from the notification in that conversation. */
-    fun showWhisperSent(account: String?, login: String, text: String) {
-        if (!manager.areNotificationsEnabled()) return
-        val line = WhisperConversations.Line(text, System.currentTimeMillis(), own = true)
-        addWhisperLine(account, login, name = null, userId = null, line = line)
+    /** Shows an answer [account] sent from the notification; the inbox keeps it already. */
+    suspend fun showWhisperSent(account: String?, login: String, userId: String?) {
+        postWhisper(account ?: return, WhisperPartner(login.lowercase(), userId))
     }
 
     /**
-     * Shows in the conversation why an answer was not sent; Twitch refuses whispers for reasons the
-     * app cannot predict.
+     * Shows in the conversation why an answer was not sent, as a line from Chatter. Twitch refuses
+     * whispers for reasons the app cannot predict.
      */
-    fun showWhisperFailed(account: String?, login: String, reason: String) {
-        if (!manager.areNotificationsEnabled()) return
-        val line = WhisperConversations.Line(reason, System.currentTimeMillis(), own = true)
-        addWhisperLine(account, login, name = null, userId = null, line = line)
+    suspend fun showWhisperFailed(account: String?, login: String, userId: String?, reason: String) {
+        val failure = WhisperFailure(reason, System.currentTimeMillis())
+        postWhisper(account ?: return, WhisperPartner(login.lowercase(), userId), failure = failure)
+    }
+
+    /**
+     * Brings the whisper notifications in line with the inbox, without a sound: an answer written
+     * in the app joins its conversation, and one whose whispers were all read goes away.
+     */
+    suspend fun refreshWhispers() {
+        for (shown in shownWhispers()) {
+            val extras = shown.notification.extras
+            val owner = extras.getString(EXTRA_WHISPER_OWNER)
+            val login = extras.getString(EXTRA_WHISPER_PARTNER)
+            if (owner == null || login == null) continue
+            postWhisper(owner, WhisperPartner(login, extras.getString(EXTRA_WHISPER_PARTNER_ID)))
+        }
     }
 
     /**
@@ -411,31 +424,89 @@ class ChatNotifier(
     /** Removes the whisper notifications once the whisper tab is opened. */
     @Synchronized
     fun clearWhispers() {
-        whisperThreads.clear().forEach { manager.cancel(it, WHISPER_NOTIFICATION_ID) }
+        shownWhispers().forEach { manager.cancel(it.tag, WHISPER_NOTIFICATION_ID) }
     }
 
-    /** Under the same lock as [clearConversations], so nothing is posted after it cleared. */
-    @Synchronized
-    private fun addWhisperLine(owner: String?, login: String, name: String?, userId: String?, line: WhisperConversations.Line, alert: Boolean = false) {
-        val thread = whisperThreads.add(owner, login, name, userId, line) ?: return
-        val key = login.lowercase()
+    private fun shownWhispers() = runCatching { nm.activeNotifications }.getOrDefault(emptyArray())
+        .filter { it.id == WHISPER_NOTIFICATION_ID && it.tag != null }
+
+    /**
+     * Shows [owner]'s conversation with [partner] as the inbox holds it. Only [alert] puts up a
+     * notification that is not there, so one the user swiped away stays away; an answer's
+     * [failure] stays until the notification goes.
+     */
+    private suspend fun postWhisper(owner: String, partner: WhisperPartner, alert: Boolean = false, failure: WhisperFailure? = null) =
+        whisperLock.withLock {
+            // One posted without extras has only the login as its tag.
+            val shown = shownWhispers().firstOrNull { partner.isShownIn(it.notification.extras) || it.tag == partner.login }
+            val tag = shown?.tag ?: partner.userId ?: partner.login
+            val before = shown?.notification?.extras
+            if (before == null && !alert) return@withLock
+            val whispers = whispersWith(owner, partner)
+            val lines = whisperNotificationLines(whispers)
+            synchronized(this) {
+                // Checked last, under the lock clearConversations takes: a whisper held up meanwhile
+                // must not show in another account's notifications, or answer as [owner] there.
+                if (owner != activeAccount() || lines.isEmpty()) {
+                    if (before != null) manager.cancel(tag, WHISPER_NOTIFICATION_ID)
+                    return@withLock
+                }
+                val note = failure ?: before?.let(WhisperFailure::from)
+                val content = lines.joinToString(",") { it.id } + "|" + note?.timestamp
+                if (!alert && before?.getString(EXTRA_WHISPER_CONTENT) == content) return@withLock
+                notifyWhisperConversation(owner, partner, tag, whispers, lines, note, content, alert)
+            }
+        }
+
+    private fun notifyWhisperConversation(
+        owner: String,
+        partner: WhisperPartner,
+        tag: String,
+        /** The whole conversation, newest first. */
+        whispers: List<InboxWhisper>,
+        lines: List<InboxWhisper>,
+        failure: WhisperFailure?,
+        content: String,
+        alert: Boolean,
+    ) {
+        // Their newest whisper has their current name.
+        val theirs = whispers.firstOrNull { !it.outgoing } ?: whispers.first()
+        val login = theirs.login.lowercase()
+        val name = chatterName(theirs.displayName, login, settings.value.nameStyle, nicknameOf(login))
+        val userId = partner.userId ?: whispers.firstNotNullOfOrNull { it.userId }
 
         val me = Person.Builder().setName(context.getString(R.string.notif_me)).build()
-        val sender = Person.Builder().setName(thread.name).setKey(key).setIcon(senderIcons[key]).build()
+        val sender = Person.Builder().setName(name).setKey(login).setIcon(senderIcons[login]).build()
         val style = NotificationCompat.MessagingStyle(me)
-        // MessagingStyle reads a null person as the user.
-        thread.lines.forEach { style.addMessage(it.text, it.timestamp, if (it.own) null else sender) }
+        val messages = lines.map {
+            // MessagingStyle reads a null person as the user.
+            NotificationCompat.MessagingStyle.Message(it.text, it.timestamp, if (it.outgoing) null else sender)
+        }
+        val app = Person.Builder().setName(context.getString(R.string.app_name)).setKey(APP_PERSON_KEY).build()
+        val notice = failure?.let { NotificationCompat.MessagingStyle.Message(it.reason, it.timestamp, app) }
+        (messages + listOfNotNull(notice)).sortedBy { it.timestamp }.forEach(style::addMessage)
 
+        val extras = Bundle().apply {
+            putString(EXTRA_WHISPER_OWNER, owner)
+            putString(EXTRA_WHISPER_PARTNER, partner.login)
+            putString(EXTRA_WHISPER_PARTNER_ID, partner.userId)
+            putString(EXTRA_WHISPER_CONTENT, content)
+            failure?.let {
+                putString(EXTRA_WHISPER_FAILURE, it.reason)
+                putLong(EXTRA_WHISPER_FAILURE_TIME, it.timestamp)
+            }
+        }
         val notification = NotificationCompat.Builder(context, CHANNEL_WHISPERS)
             .setSmallIcon(R.drawable.ic_notification)
             .setStyle(style)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setGroup(GROUP_WHISPERS)
             .setAutoCancel(true)
-            .setContentIntent(openWhispersIntent(key))
-            .addAction(whisperReplyAction(login, thread.userId, thread.owner))
-            // As for mentions: only a new whisper sounds, not the user's answer.
+            .setContentIntent(openWhispersIntent(login))
+            .addAction(whisperReplyAction(login, userId, owner))
+            // As for mentions: only a new whisper sounds, not the user's answer or a refresh.
             .setOnlyAlertOnce(!alert)
+            .addExtras(extras)
             // On a lock screen that hides private content, only "a new whisper" is shown.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
@@ -447,11 +518,24 @@ class ChatNotifier(
             )
             .build()
         try {
-            // Tagged with the login: one notification per person, separate from the mentions, which
-            // have no tag.
-            manager.notify(key, WHISPER_NOTIFICATION_ID, notification)
+            // One notification per person, told apart from the mentions, which have no tag.
+            manager.notify(tag, WHISPER_NOTIFICATION_ID, notification)
         } catch (e: SecurityException) {
             // Permission revoked in the meantime.
+        }
+    }
+
+    /** Whether a notification with these [extras] shows the conversation with this person. */
+    private fun WhisperPartner.isShownIn(extras: Bundle): Boolean {
+        val id = extras.getString(EXTRA_WHISPER_PARTNER_ID)
+        return if (userId != null && id != null) userId == id else login == extras.getString(EXTRA_WHISPER_PARTNER)
+    }
+
+    /** Why an answer from the notification was not sent; shown until the notification goes. */
+    private class WhisperFailure(val reason: String, val timestamp: Long) {
+        companion object {
+            fun from(extras: Bundle): WhisperFailure? =
+                extras.getString(EXTRA_WHISPER_FAILURE)?.let { WhisperFailure(it, extras.getLong(EXTRA_WHISPER_FAILURE_TIME)) }
         }
     }
 
@@ -556,8 +640,18 @@ class ChatNotifier(
         private const val GROUP = "mentions"
         const val CHANNEL_WHISPERS = "whispers"
         private const val GROUP_WHISPERS = "whispers"
-        /** Whisper notifications are told apart by their tag (the sender's login), not by id. */
+        /** Whisper notifications are told apart by their tag, the person's user id or login, not by id. */
         private const val WHISPER_NOTIFICATION_ID = 2
+        private const val EXTRA_WHISPER_OWNER = "me.lesh.chatter.whisper.OWNER"
+        /** Lower case, as the notification was first posted for. */
+        private const val EXTRA_WHISPER_PARTNER = "me.lesh.chatter.whisper.PARTNER"
+        private const val EXTRA_WHISPER_PARTNER_ID = "me.lesh.chatter.whisper.PARTNER_ID"
+        /** The ids of the whispers shown and the time of a failure note, to skip an update that changes nothing. */
+        private const val EXTRA_WHISPER_CONTENT = "me.lesh.chatter.whisper.CONTENT"
+        private const val EXTRA_WHISPER_FAILURE = "me.lesh.chatter.whisper.FAILURE"
+        /** Milliseconds since the epoch, by the phone's clock. */
+        private const val EXTRA_WHISPER_FAILURE_TIME = "me.lesh.chatter.whisper.FAILURE_TIME"
+        private const val APP_PERSON_KEY = "chatter"
         const val CHANNEL_PROBLEMS = "problems"
         const val CHANNEL_LIVE = "live"
         private const val LIVE_NOTIFICATION_ID = 4

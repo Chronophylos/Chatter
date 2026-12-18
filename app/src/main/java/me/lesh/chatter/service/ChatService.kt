@@ -80,10 +80,13 @@ class ChatService : Service() {
             }
         }
         scope.launch {
-            container.chat.whisperEvents.collect {
+            container.whisperInbox.arrivals.collect {
                 if (appInFront.value) container.notifier.buzz(ChatNotifier.CHANNEL_WHISPERS)
                 else container.notifier.notifyWhisper(it)
             }
+        }
+        scope.launch {
+            container.whisperInbox.whispers.collect { container.notifier.refreshWhispers() }
         }
         // Runs while someone is logged in with at least one channel. Logging out keeps the
         // channels, so the login is watched as well. A guest gets no mentions or whispers and needs

@@ -267,10 +267,6 @@ class ChatRepository(
      */
     val whispers: Flow<WhisperForInbox> = _whispers.receiveAsFlow()
 
-    private val _whisperEvents = MutableSharedFlow<InboxWhisper>(extraBufferCapacity = 16)
-    /** Whispers that arrived while the whisper tab was not open, for the notification. */
-    val whisperEvents: SharedFlow<InboxWhisper> = _whisperEvents
-
     private val _connectionStatus = MutableStateFlow<ChatStatus?>(null)
     /** Set while not connected, and after a reconnect until the history has filled the gap. */
     val connectionStatus: StateFlow<ChatStatus?> = _connectionStatus
@@ -1043,8 +1039,7 @@ class ChatRepository(
         // the whisper tab and the notifications are the active account's.
         val active = whisper.owner == auth.account?.userId
         // Read already if its conversation is open, and then no notification.
-        _whispers.trySend(WhisperForInbox(whisper.copy(read = watched && active)))
-        if (!watched && active) _whisperEvents.tryEmit(whisper)
+        _whispers.trySend(WhisperForInbox(whisper.copy(read = watched && active), announce = !watched && active))
     }
 
     /**

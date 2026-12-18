@@ -54,7 +54,8 @@ fun conversationsOf(whispers: List<InboxWhisper>): List<WhisperConversation> {
  * or by login while no whisper carries one.
  */
 data class WhisperPartner(val login: String, val userId: String?) {
-    fun wrote(whisper: InboxWhisper): Boolean =
+    /** Whether [whisper] came from this person or went to them. */
+    fun isWith(whisper: InboxWhisper): Boolean =
         if (userId != null && whisper.userId != null) whisper.userId == userId
         else whisper.login.equals(login, ignoreCase = true)
 }

@@ -63,6 +63,23 @@ class WhisperInboxTest {
         assertEquals(emptyList<InboxWhisper>(), inbox.whispers.value)
     }
 
+    /** The notification is built from the inbox, so the whisper must be in it by then. */
+    @Test
+    fun aWhisperIsAnnouncedOnceItIsKeptAndOnlyOnce() = runTest {
+        val inbox = WhisperInboxRepository(MemoryStore(), active, accounts, backgroundScope)
+        val announced = mutableListOf<String>()
+        backgroundScope.launch { inbox.arrivals.collect { announced += it.id } }
+        runCurrent()
+        inbox.add(whisper("1", owner = "b"), announce = true)
+        assertEquals(listOf("1"), inbox.whispersWith("b", WhisperPartner("friend", null)).map { it.id })
+
+        inbox.add(whisper("1", owner = "b"), announce = true)
+        inbox.add(whisper("2", owner = "b"))
+        inbox.add(whisper("3", owner = "gone"), announce = true)
+        runCurrent()
+        assertEquals(listOf("1"), announced)
+    }
+
     @Test
     fun aWhisperGetsTheEmotesItLackedOnce() = runTest {
         val inbox = WhisperInboxRepository(MemoryStore(), active, accounts, backgroundScope)
