@@ -1,6 +1,7 @@
 package me.lesh.chatter.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
@@ -9,12 +10,17 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import me.lesh.chatter.R
+import me.lesh.chatter.chat.SendLimits
 import me.lesh.chatter.chat.SendResult
 import me.lesh.chatter.net.AppJson
 import me.lesh.chatter.net.HttpException
+import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.upload.Deletion
 import me.lesh.chatter.upload.NoLinkException
 import me.lesh.chatter.upload.Picture
@@ -39,7 +45,7 @@ internal interface PictureOutbox {
     /** Tells the user why a message did not go out. */
     suspend fun report(result: SendResult)
 
-    /** Lets go of the copied picture once the screen closes. */
+    /** Lets go of a copied picture once it is removed or the screen closes. */
     fun discard(picture: Picture)
 }
 
@@ -47,21 +53,29 @@ internal interface PictureOutbox {
 internal sealed interface PictureStep {
     data object Ready : PictureStep
 
-    /** [progress] is the share of the picture sent, 0 to 1. */
-    data class Uploading(val progress: Float) : PictureStep
+    /** [picture] of [count], counted from 1, is on its way; [progress] is the share of it sent, 0 to 1. */
+    data class Uploading(val picture: Int, val count: Int, val progress: Float) : PictureStep
     data object Sending : PictureStep
     data class UploadFailed(val reason: UploadFailure) : PictureStep
 
     /** Uploaded, but the chat did not take the message; Send tries the message alone again. */
     data object NotSent : PictureStep
+
+    /** Uploaded, but the links came out longer than expected and the message is past Twitch's limit. */
+    data object TooLong : PictureStep
 }
 
 internal enum class UploadFailure { NoConnection, SiteError, TooLarge }
 
+/** One picture on the send screen, with its link once it is online. */
+internal data class SendingPicture(val picture: Picture, val uploaded: UploadedPicture? = null)
+
 /**
- * The picture being sent, the message going with it, the channel and the upload site. One tap on
- * Send uploads and then sends; [UploadedPicture] is kept once there, so trying again after the
- * chat refused never uploads the same picture twice.
+ * The pictures being sent, the message going with them, the channel and the upload site. One tap
+ * on Send uploads the pictures one after another and then sends one message with all their links,
+ * each on its own: no common site takes several pictures in one upload, and an album link would
+ * not show the pictures in chat. A picture's [UploadedPicture] is kept once it is there, so trying
+ * again after a failure never uploads the same picture twice.
  *
  * [onSent] gets the channel once the chat took the message; the screen then closes.
  */
@@ -70,44 +84,126 @@ internal class PictureSender(
     private val outbox: PictureOutbox,
     private val onSent: (String) -> Unit,
 ) {
-    var picture by mutableStateOf<Picture?>(null)
+    var pictures by mutableStateOf<List<SendingPicture>>(emptyList())
         private set
-    var text by mutableStateOf(TextFieldValue(""))
+    /** The index in [pictures] of the one shown large. */
+    var shown by mutableIntStateOf(0)
+        private set
+
+    /**
+     * Counts up whenever the pictures start over or close, so pictures copied in for one set do
+     * not land in the next, and the screen starts its pager anew.
+     */
+    var session by mutableIntStateOf(0)
+        private set
+
+    /** Something to tell on the send screen, such as pictures left out; [takeNotice] clears it. */
+    var notice by mutableStateOf<UiMessage?>(null)
+        private set
+
+    private var typed by mutableStateOf(TextFieldValue(""))
+    var text: TextFieldValue
+        get() = typed
+        set(value) {
+            typed = value
+            // The text may be short enough now; Send says if not.
+            if (step == PictureStep.TooLong) step = PictureStep.Ready
+        }
     /** Emotes, emoji and names for the word being typed in [text]. */
     var suggestions by mutableStateOf<List<Suggestion>>(emptyList())
     var channel by mutableStateOf<String?>(null)
         private set
-    /** Where the picture goes; null only while the site of a restored picture is looked up. */
+    /** Where the pictures go; null only while the site of a restored picture is looked up. */
     var uploader by mutableStateOf<UploadTarget?>(null)
         private set
     var step by mutableStateOf<PictureStep>(PictureStep.Ready)
         private set
-    var uploaded by mutableStateOf<UploadedPicture?>(null)
-        private set
 
     private var job: Job? = null
 
-    val isOpen: Boolean get() = picture != null
+    val isOpen: Boolean get() = pictures.isNotEmpty()
     val isBusy: Boolean get() = step is PictureStep.Uploading || step == PictureStep.Sending
+    val allOnline: Boolean get() = pictures.all { it.uploaded != null }
 
-    /** Whether [send] has all it needs; a picture already online goes without a site. */
-    val canSend: Boolean get() = picture != null && channel != null && !isBusy && (uploaded != null || uploader != null)
+    /** How many more pictures fit into the message. */
+    val room: Int get() = MAX_PICTURES - pictures.size
 
-    /** Starts over with [picture]; a picture already open is let go. */
-    fun open(picture: Picture, channel: String?, uploader: UploadTarget?) {
+    /** Whether [send] has all it needs; pictures already online go without a site. */
+    val canSend: Boolean get() = isOpen && channel != null && !isBusy && (allOnline || uploader != null)
+
+    /**
+     * What the links add to the typed text: the real ones once online, [LINK_ROOM] before, and a
+     * space before each, except before the first when there is no text.
+     */
+    val attachedLength: Int
+        get() {
+            val links = pictures.sumOf { (it.uploaded?.link?.let(SendLimits::length) ?: LINK_ROOM) + 1 }
+            return if (text.text.isBlank()) links - 1 else links
+        }
+
+    /** Starts over with [pictures]; pictures already open are let go. */
+    fun open(pictures: List<Picture>, channel: String?, uploader: UploadTarget?) {
         close()
-        this.picture = picture
+        this.pictures = keepWhatFits(pictures).map(::SendingPicture)
         this.channel = channel
         this.uploader = uploader
+    }
+
+    /**
+     * Adds [more] after the open pictures and shows the first of them. They are let go past
+     * [MAX_PICTURES], while uploading, and when the pictures of [session] were closed meanwhile.
+     */
+    fun add(more: List<Picture>, session: Int) {
+        if (session != this.session || !isOpen || isBusy) {
+            more.forEach(outbox::discard)
+            return
+        }
+        val added = keepWhatFits(more, room)
+        if (added.isEmpty()) return
+        shown = pictures.size
+        pictures = pictures + added.map(::SendingPicture)
+        step = PictureStep.Ready
+    }
+
+    private fun keepWhatFits(more: List<Picture>, room: Int = MAX_PICTURES): List<Picture> {
+        if (more.size > room) {
+            more.drop(room).forEach(outbox::discard)
+            notice = LEFT_OUT
+        }
+        return more.take(room)
+    }
+
+    /** Shows [message] on the send screen, while it is open. */
+    fun tell(message: UiMessage) {
+        if (isOpen) notice = message
+    }
+
+    fun takeNotice(): UiMessage? = notice.also { notice = null }
+
+    fun show(index: Int) {
+        if (index in pictures.indices) shown = index
+    }
+
+    /** Takes the picture at [index] out of the message; the last one closes the screen. */
+    fun remove(index: Int) {
+        if (isBusy || index !in pictures.indices) return
+        if (pictures.size == 1) {
+            close()
+            return
+        }
+        outbox.discard(pictures[index].picture)
+        pictures = pictures.filterIndexed { i, _ -> i != index }
+        if (shown > index || shown == pictures.size) shown--
+        step = PictureStep.Ready
     }
 
     fun selectChannel(login: String) {
         if (!isBusy) channel = login
     }
 
-    /** Another site for this picture only; not once it is uploaded. */
+    /** Another site for these pictures only; not once all of them are uploaded. */
     fun selectUploader(choice: UploadTarget) {
-        if (!isBusy && uploaded == null) {
+        if (!isBusy && !allOnline) {
             uploader = choice
             if (step is PictureStep.UploadFailed) step = PictureStep.Ready
         }
@@ -115,18 +211,22 @@ internal class PictureSender(
 
     fun send() {
         if (!canSend) return
-        val picture = picture ?: return
         val channel = channel ?: return
         val target = uploader
-        // Bound at the tap: an upload takes a while, and the link must not go out as an account
+        // Bound at the tap: an upload takes a while, and the links must not go out as an account
         // switched to meanwhile, by the user or because a login ran out.
         val account = outbox.account
-        // Busy before the work starts, so a second tap cannot upload the picture twice.
-        step = if (uploaded != null) PictureStep.Sending else PictureStep.Uploading(0f)
+        // Busy before the work starts, so a second tap cannot upload a picture twice.
+        step = if (allOnline) PictureStep.Sending else uploading(pictures.indexOfFirst { it.uploaded == null }, 0f)
         job = scope.launch {
-            val link = uploaded ?: target?.let { upload(picture, it) } ?: return@launch
+            if (!uploadMissing(target)) return@launch
+            val message = messageWith(pictures.mapNotNull { it.uploaded?.link })
+            if (SendLimits.length(message) > SendLimits.MAX_LENGTH) {
+                step = PictureStep.TooLong
+                return@launch
+            }
             step = PictureStep.Sending
-            val result = outbox.send(channel, messageWith(link.link), account)
+            val result = outbox.send(channel, message, account)
             if (result == SendResult.Ok) {
                 // Cleared first, so closing does not cancel this very send.
                 job = null
@@ -139,87 +239,127 @@ internal class PictureSender(
         }
     }
 
-    /** Null after a failure, which [step] then names. */
-    private suspend fun upload(picture: Picture, target: UploadTarget): UploadedPicture? {
-        step = PictureStep.Uploading(0f)
-        val done = try {
-            outbox.upload(picture, target) { step = PictureStep.Uploading(it.coerceIn(0f, 1f)) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            step = PictureStep.UploadFailed(
-                when (e) {
-                    is PictureTooLargeException -> UploadFailure.TooLarge
-                    is HttpException, is NoLinkException -> UploadFailure.SiteError
-                    else -> UploadFailure.NoConnection
-                },
-            )
-            return null
+    /** Uploads the pictures not online yet, one after another. False after a failure, which [step] then names. */
+    private suspend fun uploadMissing(target: UploadTarget?): Boolean {
+        while (true) {
+            val index = pictures.indexOfFirst { it.uploaded == null }
+            if (index < 0) return true
+            target ?: return false
+            val picture = pictures[index].picture
+            val uploaded = try {
+                uploadShowingProgress(picture, target, index)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                step = PictureStep.UploadFailed(
+                    when (e) {
+                        is PictureTooLargeException -> UploadFailure.TooLarge
+                        is HttpException, is NoLinkException -> UploadFailure.SiteError
+                        else -> UploadFailure.NoConnection
+                    },
+                )
+                return false
+            }
+            pictures = pictures.map { if (it.picture == picture) it.copy(uploaded = uploaded) else it }
+            // A cancel right now must not lose a picture that is already online.
+            withContext(NonCancellable) { outbox.remember(picture, uploaded, target) }
         }
-        uploaded = done
-        // A cancel right now must not lose a picture that is already online.
-        withContext(NonCancellable) { outbox.remember(picture, done, target) }
-        return done
     }
 
-    /** The typed text with the link after it. */
-    fun messageWith(link: String): String = listOf(text.text.trim(), link).filter { it.isNotEmpty() }.joinToString(" ")
+    /**
+     * The progress comes from the network's thread, and only this coroutine's child brings it into
+     * [step]: it ends with the upload, so a late report cannot mark a cancelled upload busy again.
+     */
+    private suspend fun uploadShowingProgress(picture: Picture, target: UploadTarget, index: Int): UploadedPicture = coroutineScope {
+        val progress = MutableStateFlow(0f)
+        val shown = launch { progress.collect { step = uploading(index, it) } }
+        try {
+            outbox.upload(picture, target) { progress.value = it.coerceIn(0f, 1f) }
+        } finally {
+            shown.cancel()
+        }
+    }
+
+    private fun uploading(index: Int, progress: Float) = PictureStep.Uploading(index + 1, pictures.size, progress)
+
+    /** The typed text with the [links] after it. */
+    fun messageWith(links: List<String>): String = (listOf(text.text.trim()) + links).filter { it.isNotEmpty() }.joinToString(" ")
 
     /** Stops an upload or send on its way; what was uploaded stays, for Send to use. */
     fun cancel() {
         job?.cancel()
         job = null
-        step = if (uploaded != null) PictureStep.NotSent else PictureStep.Ready
+        step = if (allOnline) PictureStep.NotSent else PictureStep.Ready
     }
 
     fun close() {
         job?.cancel()
         job = null
-        picture?.let(outbox::discard)
-        picture = null
+        pictures.forEach { outbox.discard(it.picture) }
+        pictures = emptyList()
+        shown = 0
+        session++
+        notice = null
         text = TextFieldValue("")
         suggestions = emptyList()
         channel = null
-        uploaded = null
         step = PictureStep.Ready
     }
 
-    /** The open picture as text, for when Android ends the app in the background; null if none. */
+    /** The open pictures as text, for when Android ends the app in the background; null if none. */
     fun save(): String? {
-        val picture = picture ?: return null
-        return AppJson.encodeToString(
-            SavedPicture(picture.file.path, picture.type, text.text, channel, uploader?.id, uploaded?.link, uploaded?.deletion),
-        )
+        if (!isOpen) return null
+        val saved = pictures.map { SavedPicture(it.picture.file.path, it.picture.type, it.uploaded?.link, it.uploaded?.deletion) }
+        return AppJson.encodeToString(SavedPictures(saved, shown, text.text, channel, uploader?.id))
     }
 
     /**
-     * Takes back what [save] wrote. The picture is there at once, its site once [site] has found it
-     * by its id or picked another: the sites are read from a file, and Android may have just
-     * started the app.
+     * Takes back what [save] wrote. The pictures are there at once, their site once [site] has
+     * found it by its id or picked another: the sites are read from a file, and Android may have
+     * just started the app.
      */
     fun restore(saved: String, site: suspend (String?) -> UploadTarget?) {
-        val restored = runCatching { AppJson.decodeFromString<SavedPicture>(saved) }.getOrNull() ?: return
-        val file = File(restored.path).takeIf { it.isFile } ?: return
-        picture = Picture(file, restored.type)
+        val restored = runCatching { AppJson.decodeFromString<SavedPictures>(saved) }.getOrNull() ?: return
+        pictures = restored.pictures.mapNotNull { picture ->
+            val file = File(picture.path).takeIf { it.isFile } ?: return@mapNotNull null
+            SendingPicture(Picture(file, picture.type), picture.link?.let { UploadedPicture(it, picture.deletion) })
+        }
+        if (!isOpen) return
+        shown = restored.shown.coerceIn(pictures.indices)
         text = TextFieldValue(restored.text, TextRange(restored.text.length))
         channel = restored.channel
-        uploaded = restored.link?.let { UploadedPicture(it, restored.deletion) }
-        step = if (uploaded != null) PictureStep.NotSent else PictureStep.Ready
+        step = if (allOnline) PictureStep.NotSent else PictureStep.Ready
         scope.launch {
             val found = site(restored.uploader)
-            // Another site may have been picked meanwhile, or another picture opened with its own.
+            // Another site may have been picked meanwhile, or other pictures opened with their own.
             if (uploader == null) uploader = found
         }
     }
+
+    companion object {
+        /** About 13 links of the common sites fit into a message; ten leave room for some text. */
+        const val MAX_PICTURES = 10
+
+        /** Room the message keeps for a link not uploaded yet; those of the common sites are 27 to 35 characters. */
+        const val LINK_ROOM = 40
+
+        private val LEFT_OUT = UiMessage(R.string.picture_limit, "$MAX_PICTURES", PillTone.Warning)
+    }
 }
+
+@Serializable
+internal class SavedPictures(
+    val pictures: List<SavedPicture>,
+    val shown: Int,
+    val text: String,
+    val channel: String?,
+    val uploader: String?,
+)
 
 @Serializable
 internal class SavedPicture(
     val path: String,
     val type: String,
-    val text: String,
-    val channel: String?,
-    val uploader: String?,
     val link: String? = null,
     val deletion: Deletion? = null,
 )

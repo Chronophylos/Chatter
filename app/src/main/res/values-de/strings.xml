@@ -717,20 +717,41 @@
     <string name="settings_image_hosts_site">Seite</string>
     <string name="settings_image_hosts_reset">Auf Standard zurücksetzen</string>
     <string name="settings_image_hosts_note">Nur verlinkte Bilder von diesen Seiten erscheinen im Chat</string>
-    <string name="picture_title">Bild senden</string>
+    <plurals name="picture_title">
+        <item quantity="one">Bild senden</item>
+        <item quantity="other">%d Bilder senden</item>
+    </plurals>
     <string name="picture_close">Schließen</string>
-    <string name="picture_public">Jeder mit dem Link kann das Bild sehen.</string>
+    <plurals name="picture_public">
+        <item quantity="one">Jeder mit dem Link kann das Bild sehen.</item>
+        <item quantity="other">Jeder mit den Links kann die Bilder sehen.</item>
+    </plurals>
     <string name="picture_send_to">Senden an</string>
     <string name="picture_uploader">Anbieter</string>
-    <string name="picture_uploader_once">Gilt nur für dieses Bild.</string>
+    <plurals name="picture_uploader_once">
+        <item quantity="one">Gilt nur für dieses Bild.</item>
+        <item quantity="other">Gilt nur für diese Bilder.</item>
+    </plurals>
     <string name="picture_uploader_settings">Uploader-Einstellungen</string>
     <string name="picture_uploading">Wird hochgeladen … %1$d %%</string>
     <string name="picture_uploading_spoken">Wird hochgeladen …</string>
+    <string name="picture_uploading_several">Wird hochgeladen … %1$d %% – %2$d/%3$d</string>
+    <string name="picture_uploading_several_spoken">Bild %1$d von %2$d wird hochgeladen …</string>
     <string name="picture_sending">Wird gesendet …</string>
     <string name="picture_failed_connection">Keine Verbindung zu %1$s</string>
     <string name="picture_failed_site">Das Bild konnte nicht zu %1$s hochgeladen werden</string>
     <string name="picture_failed_too_large">Das Bild ist zu groß. Erlaubt sind höchstens 20 MB.</string>
     <string name="picture_not_sent">Hochgeladen, aber nicht gesendet</string>
+    <plurals name="picture_too_long">
+        <item quantity="one">Mit dem Link ist die Nachricht zu lang. Kürze den Text.</item>
+        <item quantity="other">Mit den Links ist die Nachricht zu lang. Kürze den Text oder entferne ein Bild.</item>
+    </plurals>
+    <string name="picture_add">Bild hinzufügen</string>
+    <string name="picture_take_photo">Foto aufnehmen</string>
+    <string name="picture_remove">Bild entfernen</string>
+    <string name="picture_shown">Bild %1$d von %2$d</string>
+    <string name="picture_uploaded">Hochgeladen</string>
+    <string name="picture_limit">Höchstens %1$s Bilder pro Nachricht</string>
     <string name="picture_log_in">Melde dich an, um Bilder zu senden.</string>
     <string name="picture_no_channel">Öffne zuerst einen Kanal.</string>
     <string name="picture_open_channel">Kanal öffnen</string>

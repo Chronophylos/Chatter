@@ -60,7 +60,7 @@ class InputSuggestionsTest {
 
     @Test fun onlyChatOffersCommandsAndHints() {
         val input = suggestions { emptyList() }
-        picture.open(Picture(File("photo.jpg"), "image/jpeg"), "room", null)
+        picture.open(listOf(Picture(File("photo.jpg"), "image/jpeg")), "room", null)
         input.onInputChange(typed("/ban"))
         input.onPictureTextChange(typed("/ban"))
         scope.runCurrent()

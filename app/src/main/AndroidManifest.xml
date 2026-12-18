@@ -49,10 +49,11 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="chatter" android:host="login" />
             </intent-filter>
-            <!-- One picture shared from another app opens the send screen. Several at once are not
-                 offered: a message carries one link. -->
+            <!-- Pictures shared from another app open the send screen; one message carries a link
+                 for each. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import me.lesh.chatter.R
 import me.lesh.chatter.debug.AppLog
+import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.upload.Picture
 import me.lesh.chatter.upload.PictureFiles
 import me.lesh.chatter.upload.PictureTooLargeException
@@ -19,7 +20,13 @@ import me.lesh.chatter.util.runCatchingCancellable
 internal class PictureInput(
     private val scope: CoroutineScope,
     private val files: PictureFiles,
-    private val open: (Picture, String?, UploadTarget?) -> Unit,
+    private val open: (List<Picture>, String?, UploadTarget?) -> Unit,
+    /** The [PictureSender.session] of the pictures open on the send screen; null while it is closed. */
+    private val openSession: () -> Int?,
+    private val add: (List<Picture>, session: Int) -> Unit,
+    private val room: () -> Int,
+    /** Tells on the send screen, which the chat's messages do not reach once it has opened. */
+    private val tellOnScreen: (UiMessage) -> Unit,
     private val channels: StateFlow<List<String>>,
     private val sendChannel: () -> String?,
     private val removeInfo: () -> Boolean,
@@ -27,25 +34,36 @@ internal class PictureInput(
     private val tell: suspend (UiMessage) -> Unit,
 ) {
     /**
-     * Opens the send screen with [uri], shared from another app or picked in the input. The picture
-     * is copied first: the right to read a shared one ends with the activity that got it.
+     * Opens the send screen with the [uris] shared from another app, which start over even when
+     * pictures are open. The pictures are copied first: the right to read a shared one ends with
+     * the activity that got it.
      */
-    fun openPicture(uri: Uri) {
-        AppLog.d("Upload", "A picture came in")
-        openCopied { files.copy(uri, removeInfo = it) }
+    fun openShared(uris: List<Uri>) {
+        AppLog.d("Upload", "${uris.size} pictures came in")
+        openCopied(uris.map { uri -> { removeInfo -> files.copy(uri, removeInfo) } }, startOver = true)
+    }
+
+    /** Opens the send screen with the [uris] picked in the input, or adds them to the pictures open there. */
+    fun openPicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        AppLog.d("Upload", "${uris.size} pictures were picked")
+        openCopied(uris.map { uri -> { removeInfo -> files.copy(uri, removeInfo) } }, startOver = false)
     }
 
     /** A new empty file for the camera app to write a photo taken in the input into; see [openPhoto]. */
     fun photoTarget(): File = files.photoTarget()
 
-    /** Opens the send screen with the [photo] the camera app took; with none taken, [taken] is false. */
+    /**
+     * Opens the send screen with the [photo] the camera app took, or adds it to the pictures open
+     * there; with none taken, [taken] is false.
+     */
     fun openPhoto(photo: File, taken: Boolean) {
         if (!taken) {
             files.discardPhoto(photo)
             return
         }
         AppLog.d("Upload", "A photo was taken")
-        openCopied { files.copyPhoto(photo, removeInfo = it) }
+        openCopied(listOf { removeInfo -> files.copyPhoto(photo, removeInfo) }, startOver = false) { files.discardPhoto(photo) }
     }
 
     /**
@@ -61,18 +79,38 @@ internal class PictureInput(
         scope.launch { tell(UiMessage(text)) }
     }
 
-    /** [copy] gets whether to remove the picture info. */
-    private fun openCopied(copy: suspend (Boolean) -> Picture) {
+    /**
+     * Copies what fits into the message, one after another; each of [copies] gets whether to remove
+     * the picture info, and [leftOut] runs when some do not fit. What could not be copied is named
+     * once, and the rest opens anyway.
+     */
+    private fun openCopied(copies: List<suspend (Boolean) -> Picture>, startOver: Boolean, leftOut: () -> Unit = {}) {
         scope.launch {
-            runCatchingCancellable { copy(removeInfo()) }
-                .onSuccess {
-                    open(it, pictureChannel(), defaultUploader())
-                    _opened.value = true
-                }
-                .onFailure {
-                    AppLog.w("Upload", "The picture could not be copied in", it)
-                    tell(UiMessage(if (it is PictureTooLargeException) R.string.picture_too_large else R.string.picture_unreadable))
-                }
+            val session = if (startOver) null else openSession()
+            val fits = if (session != null) room() else PictureSender.MAX_PICTURES
+            val removeInfo = removeInfo()
+            var failure: Throwable? = null
+            val copied = copies.take(fits).mapNotNull { copy ->
+                runCatchingCancellable { copy(removeInfo) }
+                    .onFailure {
+                        AppLog.w("Upload", "A picture could not be copied in", it)
+                        failure = failure ?: it
+                    }
+                    .getOrNull()
+            }
+            if (copies.size > fits) leftOut()
+            if (copied.isNotEmpty()) {
+                // A share that started over or a close during the copy changes the session, and
+                // the pictures copied for the old one are let go.
+                if (session != null) add(copied, session) else open(copied, pictureChannel(), defaultUploader())
+                _opened.value = true
+            }
+            val notice = when {
+                failure != null -> UiMessage(if (failure is PictureTooLargeException) R.string.picture_too_large else R.string.picture_unreadable)
+                copies.size > fits -> UiMessage(R.string.picture_limit, "${PictureSender.MAX_PICTURES}", PillTone.Warning)
+                else -> null
+            } ?: return@launch
+            if (copied.isNotEmpty()) tellOnScreen(notice) else tell(notice)
         }
     }
 

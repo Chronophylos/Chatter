@@ -615,10 +615,16 @@ private fun ChatInput(
 /** Where the input gets a picture to send from; [takePhoto] is null on a phone with no camera. */
 private class PictureSources(val pick: () -> Unit, val takePhoto: (() -> Unit)?)
 
-/** Opens Android's photo picker, which needs no storage permission; the pick opens the send screen. */
+/**
+ * Opens Android's photo picker, which needs no storage permission; the pictures picked open the
+ * send screen, or join the ones open there. Past the room left in the message they are left out
+ * with a word why: the picker's own limit cannot change once it is registered.
+ */
 @Composable
-private fun pickPicture(vm: MainViewModel): () -> Unit {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> uri?.let(vm.pictureInput::openPicture) }
+internal fun pickPicture(vm: MainViewModel): () -> Unit {
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PictureSender.MAX_PICTURES)) {
+        vm.pictureInput.openPicked(it)
+    }
     return { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
@@ -628,7 +634,7 @@ private fun pickPicture(vm: MainViewModel): () -> Unit {
  * then refuses the camera app to an app that has not been given it, so it is asked for first.
  */
 @Composable
-private fun takePhoto(vm: MainViewModel): (() -> Unit)? {
+internal fun takePhoto(vm: MainViewModel): (() -> Unit)? {
     val context = LocalContext.current
     val activity = LocalActivity.current
     // Saved, as Android may end Chatter while the camera app is open.

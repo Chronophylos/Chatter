@@ -28,7 +28,9 @@ import kotlinx.coroutines.delay
 
 /**
  * A pill that stays up while there is [content] and changes in place: the icon crossfades, and the
- * new text rises in as the old one leaves upwards while the pill takes its width.
+ * new text rises in as the old one leaves upwards while the pill takes its width. A text with
+ * [PillContent.spoken] rises in only when that changes; a new number in it, like an upload's
+ * percentage, just takes its place.
  *
  * [settleDelayMs]: how long a busy or offline state waits before it shows, since both often end
  * within a second (a quick load, a network handover) and would only flicker. Anything else shows at once.
@@ -73,6 +75,7 @@ fun StatusPill(content: PillContent?, modifier: Modifier = Modifier, settleDelay
                             .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
                     },
                     contentAlignment = Alignment.CenterStart,
+                    contentKey = { it.tone to (it.spoken ?: it.text) },
                     label = "pill text",
                     modifier = textModifier,
                 ) { PillText(it) }

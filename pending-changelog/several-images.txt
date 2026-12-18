@@ -1,0 +1,1 @@
+minor: Send up to 10 images in one message, each with its own link

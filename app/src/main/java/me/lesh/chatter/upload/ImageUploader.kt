@@ -167,18 +167,18 @@ class ImageUploader(
         return out.toByteArray() to "image/jpeg"
     }
 
-    /** Forgets [picture] once it is sent or the screen is closed. */
+    /** Forgets [picture] once it is sent, removed or the screen is closed. */
     fun discard(picture: Picture) {
         inUse -= picture.file
         picture.file.delete()
     }
 
     /**
-     * Deletes the copies an app ended mid-send left behind. [restored] is the picture a window
-     * brought back with its saved state; it stays, like every copy another window has open.
+     * Deletes the copies an app ended mid-send left behind. [restored] are the pictures a window
+     * brought back with its saved state; they stay, like every copy another window has open.
      */
-    suspend fun discardUnused(restored: Picture?) = withContext(Dispatchers.IO) {
-        restored?.let { inUse += it.file }
+    suspend fun discardUnused(restored: List<Picture>) = withContext(Dispatchers.IO) {
+        inUse += restored.map { it.file }
         dir.listFiles()?.filter { it !in inUse }?.forEach { it.delete() }
     }
 
