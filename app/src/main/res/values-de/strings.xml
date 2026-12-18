@@ -1536,9 +1536,15 @@
     <string name="more_options">Weitere Optionen</string>
     <string name="user_avatar">Profilbild von %1$s</string>
     <string name="whisper_error_empty">Nichts zu flüstern</string>
-    <string name="whisper_error_scope">Chatter braucht die Berechtigung zum Senden von Flüsternachrichten. Melde dich ab und wieder an, um sie zu erteilen.</string>
-    <string name="whisper_error_refused">Twitch hat die Flüsternachricht abgelehnt: %1$s. Dafür brauchst du eine bestätigte Telefonnummer in deinem Twitch-Konto.</string>
-    <string name="whisper_error_rate">Zu viele Flüsternachrichten. Versuch es gleich noch einmal</string>
+    <string name="whisper_error_self">Du kannst dir selbst nicht flüstern.</string>
+    <string name="whisper_error_login">Mit dieser Anmeldung kann Chatter keine Flüsternachrichten senden. Melde dich ab und wieder an.</string>
+    <string name="whisper_error_phone">Für Flüsternachrichten braucht dein Twitch-Konto eine bestätigte Telefonnummer. Hinterlege und bestätige sie in den Twitch-Einstellungen.</string>
+    <string name="whisper_error_restricted">Dein Twitch-Konto kann keine Flüsternachrichten senden, solange es gesperrt oder eingeschränkt ist.</string>
+    <string name="whisper_error_not_accepted">%1$s nimmt keine Flüsternachrichten von dir an.</string>
+    <string name="whisper_error_gone">Das Twitch-Konto von %1$s ist gesperrt oder existiert nicht mehr.</string>
+    <string name="whisper_error_blocked_words">Twitch lässt einige Wörter in dieser Flüsternachricht nicht zu.</string>
+    <string name="whisper_error_rate">Zu viele Flüsternachrichten. Bei Twitch kannst du nur wenige pro Sekunde senden und höchstens 40 verschiedenen Personen am Tag flüstern. Versuch es später noch einmal.</string>
+    <string name="whisper_error_failed">Die Flüsternachricht konnte nicht gesendet werden.</string>
 
     <string name="inbox_title">Postfach</string>
     <string name="inbox_tab_mentions">Erwähnungen</string>

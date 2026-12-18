@@ -1555,9 +1555,15 @@
     <string name="more_options">More options</string>
     <string name="user_avatar">Profile picture of %1$s</string>
     <string name="whisper_error_empty">Nothing to whisper</string>
-    <string name="whisper_error_scope">Chatter needs permission to send whispers. Log out and log in again to allow it.</string>
-    <string name="whisper_error_refused">Twitch refused the whisper: %1$s. Whispers need a verified phone number on your Twitch account</string>
-    <string name="whisper_error_rate">Too many whispers. Try again in a moment</string>
+    <string name="whisper_error_self">You can\'t whisper yourself.</string>
+    <string name="whisper_error_login">Chatter can\'t send whispers with this login. Log out and log in again.</string>
+    <string name="whisper_error_phone">Whispers need a verified phone number on your Twitch account. Add and verify one in Twitch\'s settings under Security and Privacy.</string>
+    <string name="whisper_error_restricted">Your Twitch account can\'t send whispers while it is suspended or restricted.</string>
+    <string name="whisper_error_not_accepted">%1$s doesn\'t accept whispers from you.</string>
+    <string name="whisper_error_gone">%1$s\'s Twitch account is suspended or no longer exists.</string>
+    <string name="whisper_error_blocked_words">Twitch doesn\'t allow some of the words in this whisper.</string>
+    <string name="whisper_error_rate">Too many whispers. Twitch lets you whisper a few times per second and up to 40 different people a day. Try again later.</string>
+    <string name="whisper_error_failed">Couldn\'t send the whisper.</string>
 
     <!-- Inbox -->
     <string name="inbox_title">Inbox</string>
