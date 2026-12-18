@@ -195,7 +195,6 @@ fun InboxScreen(
     // Here rather than on the tab, so the search is still there on return from a conversation it opened.
     var whisperQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var startingWhisper by rememberSaveable { mutableStateOf(false) }
-    val onWhispers = pager.currentPage == INBOX_TAB_WHISPERS
     // Drawn only while the tab shows, and again once emotes arrive: a channel's lists may still
     // be loading when the inbox opens.
     val onSaved = pager.currentPage == INBOX_TAB_SAVED
@@ -223,9 +222,6 @@ fun InboxScreen(
         vm.requestedInbox.value = null
     }
 
-    LaunchedEffect(onWhispers) {
-        if (onWhispers) vm.clearWhisperNotifications()
-    }
 
     val page = target?.let { InboxPage.Chat(it) } ?: InboxPage.Lists
     rememberPredictiveTransition(

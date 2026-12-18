@@ -790,9 +790,6 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
         autocomplete.refresh()
     }
 
-    /** Removes the whisper notifications once the whisper tab is in front. */
-    fun clearWhisperNotifications() = c.notifier.clearWhispers()
-
     /** Tells the chat whose conversation is open, so their whispers arrive read and without a notification. */
     fun showingWhisperConversation(partner: WhisperPartner) {
         c.chat.windows.whisperConversation.value = partner

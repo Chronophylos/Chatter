@@ -399,7 +399,8 @@ class ChatNotifier(
 
     /**
      * Brings the whisper notifications in line with the inbox, without a sound: an answer written
-     * in the app joins its conversation, and one whose whispers were all read goes away.
+     * in the app joins its conversation, and one whose whispers were all read goes away. That is
+     * how opening a conversation removes its notification, and only its own.
      */
     suspend fun refreshWhispers() {
         for (shown in shownWhispers()) {
@@ -421,9 +422,8 @@ class ChatNotifier(
         clearWhispers()
     }
 
-    /** Removes the whisper notifications once the whisper tab is opened. */
     @Synchronized
-    fun clearWhispers() {
+    private fun clearWhispers() {
         shownWhispers().forEach { manager.cancel(it.tag, WHISPER_NOTIFICATION_ID) }
     }
 
