@@ -384,6 +384,14 @@ class MessageBuffers(
         shown.filter { it.whisper == null }.onEach { if (!it.deleted) it.body.prepare() }
     }
 
+    /**
+     * What [search] finds on [pages], each page as its chat shows it, newest first; see
+     * [searchChat]. Only the hits are built for drawing, so a search of a long chat stays cheap.
+     */
+    suspend fun search(pages: List<String>, search: ChatSearch, nicknames: Map<String, String>): List<SearchHit> = withContext(worker) {
+        searchChat(pages.map { it to snapshot(it) }, search, nicknames).onEach { it.item.body.prepare() }
+    }
+
     suspend fun totalMessages(): Int = withContext(worker) { buffers.values.sumOf { it.size } }
 
     /**

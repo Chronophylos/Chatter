@@ -30,6 +30,7 @@ private fun Menu(dark: Boolean, mod: Boolean) {
                 onChatters = if (mod) ({}) else null,
                 onUnbanRequests = if (mod) ({}) else null,
                 unbanRequests = 2,
+                onSearch = {},
                 modifier = Modifier.padding(8.dp),
             )
         }

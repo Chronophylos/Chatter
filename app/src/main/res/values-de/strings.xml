@@ -84,6 +84,28 @@
     <string name="mod_activity_penalties">Banns &amp; Timeouts</string>
     <string name="mod_activity_deleted">Gelöscht</string>
     <string name="mod_activity_other">Sonstiges</string>
+    <!-- The search of the chat, from the input's menu -->
+    <string name="chat_search_menu">Suche</string>
+    <string name="chat_search_title">Suche</string>
+    <string name="chat_search_field">Nachrichten durchsuchen</string>
+    <string name="chat_search_clear">Text leeren</string>
+    <string name="chat_search_all_channels">Alle Kanäle</string>
+    <!-- The streamer's messages are included too. -->
+    <string name="chat_search_chip_team">Mods &amp; VIPs</string>
+    <string name="chat_search_chip_mentions">Erwähnungen</string>
+    <string name="chat_search_chip_links">Links</string>
+    <string name="chat_search_chip_first">Erste Nachrichten</string>
+    <!-- A chip for the chatter picked by tapping their name in the results. -->
+    <string name="chat_search_from">Von %1$s</string>
+    <string name="chat_search_from_remove">Filter entfernen</string>
+    <string name="chat_search_intro">Durchsuche die Nachrichten, die gerade geladen sind.\n\nTippe auf einen Namen, um nur die Nachrichten dieser Person zu sehen.</string>
+    <plurals name="chat_search_count">
+        <item quantity="one">%1$d Nachricht</item>
+        <item quantity="other">%1$d Nachrichten</item>
+    </plurals>
+    <string name="chat_search_none">Keine passenden Nachrichten</string>
+    <string name="chat_search_back">Zurück zur Suche</string>
+    <string name="chat_search_end">Suche beenden</string>
     <string name="chatters_menu">Chatter</string>
     <string name="chatters_title">Chatter</string>
     <plurals name="chatters_count">

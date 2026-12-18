@@ -32,6 +32,9 @@ import me.lesh.chatter.badges.BadgeProvider
 import me.lesh.chatter.channels.ChannelGroup
 import me.lesh.chatter.channels.RemovedPage
 import me.lesh.chatter.channels.displayName
+import me.lesh.chatter.chat.ChatSearch
+import me.lesh.chatter.chat.QuickFilter
+import me.lesh.chatter.chat.SearchHit
 import me.lesh.chatter.chat.ChatterList
 import me.lesh.chatter.chat.WhisperPartner
 import me.lesh.chatter.chat.DrawnWhisper
@@ -129,6 +132,25 @@ data class UiMessage(val text: Int, val fill: String? = null, val tone: PillTone
 
 /** A message to scroll to: [id] in [channel]'s chat. */
 data class MessageJump(val channel: String, val id: String)
+
+/**
+ * A search of the chat [page], or of every page with [allChannels]: what was typed, narrowed by the
+ * chips and by a chatter picked from the results. While not [shown] the user is looking at a
+ * message it found, and a hint over the chat leads back. [key] tells one search from the next,
+ * also after the app was closed in the background, so a new one starts empty and at the top.
+ */
+data class ChatSearchSession(
+    val page: String,
+    val key: String = UUID.randomUUID().toString(),
+    val query: String = "",
+    val allChannels: Boolean = false,
+    val quickFilters: Set<QuickFilter> = emptySet(),
+    val from: SearchedChatter? = null,
+    val shown: Boolean = true,
+)
+
+/** A chatter the search is narrowed to: [login] to match, [name] to show on its chip. */
+data class SearchedChatter(val login: String, val name: String)
 
 /**
  * A catch-up summary of [count] messages in [page], growing while the model writes it. [trouble]
@@ -547,6 +569,47 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
     fun openMessage(channel: String, id: String) {
         requestedMessage.value = MessageJump(channel, id)
         requestedChannel.value = channel
+    }
+
+    /** The search of the chat, opened from the input's menu; null while there is none. */
+    val chatSearch = MutableStateFlow<ChatSearchSession?>(null)
+
+    /**
+     * Shows the search of [page]: the one still open when it covers that page, so its words and
+     * filters stay, or else a new one.
+     */
+    fun openChatSearch(page: String) {
+        chatSearch.update { open ->
+            if (open != null && (open.page == page || open.allChannels)) open.copy(shown = true)
+            else ChatSearchSession(page)
+        }
+    }
+
+    /** What [search] finds on [pages] right now; see [me.lesh.chatter.chat.MessageBuffers.search]. */
+    suspend fun searchChat(pages: List<String>, search: ChatSearch, nicknames: Map<String, String>): List<SearchHit> =
+        c.chat.search(pages, search, nicknames)
+
+    fun changeChatSearch(change: (ChatSearchSession) -> ChatSearchSession) {
+        chatSearch.update { it?.let(change) }
+    }
+
+    /** Leaves the search for the message [hit]; the hint over the chat leads back. */
+    fun openSearchHit(hit: SearchHit) {
+        chatSearch.update { it?.copy(shown = false) }
+        openMessage(hit.page, hit.item.id)
+    }
+
+    fun returnToChatSearch() {
+        chatSearch.update { it?.copy(shown = true) }
+    }
+
+    /** Hides the search and keeps it for the hint, as when something else opens a chat. */
+    fun hideChatSearch() {
+        chatSearch.update { it?.copy(shown = false) }
+    }
+
+    fun endChatSearch() {
+        chatSearch.value = null
     }
 
     /**
@@ -1330,6 +1393,7 @@ class MainViewModel(private val c: AppContainer, savedState: SavedStateHandle) :
      * combined chats are a lot to lose to a slip.
      */
     fun removeChannel(page: String) {
+        chatSearch.update { search -> search?.takeIf { it.page != page } }
         val info = c.channels.info.value
         val name = c.channels.groups.value[page]?.displayName(info) ?: info[page]?.displayName ?: page
         viewModelScope.launch {

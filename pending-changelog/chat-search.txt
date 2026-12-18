@@ -1,0 +1,1 @@
+minor: Search the loaded messages with filters, from the menu next to the message field, and jump to one it finds

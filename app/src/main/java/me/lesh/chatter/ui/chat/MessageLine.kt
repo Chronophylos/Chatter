@@ -274,7 +274,7 @@ private fun AnnotatedString.Builder.appendSegments(
 ) {
     segments.forEachIndexed { i, seg ->
         when (seg) {
-            is Segment.Text -> append(seg.text)
+            is Segment.Text -> appendMarked(seg.text, style)
             is Segment.EmoteSeg -> appendEmote(seg, "e$i", inline, style, channel, giant = i == giantAt)
             is Segment.Link -> {
                 if (style.siteIcons && siteIcons != null) SiteIcons.iconUrls(seg.url, style.siteIconSources)?.let { urls ->
@@ -285,11 +285,25 @@ private fun AnnotatedString.Builder.appendSegments(
             }
             is Segment.Mention -> {
                 val color = seg.login?.let { readableNameColor(seg.color, it, style.dark, style.nameColors, style.textBackground) } ?: Color.Unspecified
-                withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold)) { append(seg.name) }
+                withStyle(SpanStyle(color = color, fontWeight = FontWeight.Bold)) { appendMarked(seg.name, style) }
             }
             is Segment.Cheer -> appendCheer(seg, "e$i", inline, style)
             // A GIF left in the line, while GIFs are off or a saver is on, is its title as a link.
             is Segment.Gif -> appendLink(seg.url, seg.title, style, selectable)
+        }
+    }
+}
+
+/** [text], with each of the style's search marks in it on their background. */
+private fun AnnotatedString.Builder.appendMarked(text: String, style: ChatStyle) {
+    val start = length
+    append(text)
+    for (word in style.searchMarks) {
+        if (word.isEmpty()) continue
+        var at = text.indexOf(word, ignoreCase = true)
+        while (at >= 0) {
+            addStyle(SpanStyle(background = style.searchMarkBackground), start + at, start + at + word.length)
+            at = text.indexOf(word, at + word.length, ignoreCase = true)
         }
     }
 }

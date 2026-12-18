@@ -101,6 +101,7 @@ import me.lesh.chatter.ui.pill.MessagePillHost
 import me.lesh.chatter.ui.pill.PillContent
 import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.ui.pill.showPill
+import me.lesh.chatter.ui.search.SearchHint
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -147,6 +148,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
     // Kept, so the inputs can skip the recompositions every new message brings.
     val pictures = remember(pick, take) { PictureSources(pick, take) }
     val jump by vm.requestedMessage.collectAsStateWithLifecycle()
+    val search by vm.chatSearch.collectAsStateWithLifecycle()
     val modChannels by vm.modChannels.collectAsStateWithLifecycle()
     val partnerMarks = remember(chatPartners) {
         chatPartners.mapValues { (_, p) -> ChannelMark(p.avatarUrl, p.displayName) }
@@ -497,14 +499,22 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                                 // The page, not the channel: a wrapping pager may show the channel twice.
                                 snackbar = snackbar.takeIf { page == pagerState.currentPage },
                             )
-                            PinnedBar(
-                                pin = pins[channel]?.takeIf { it.item.id !in vm.hiddenPins },
-                                style = style,
-                                imageLoader = loader,
-                                onHide = vm::hidePin,
-                                onUnpin = vm::unpinMessage,
-                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter),
-                            )
+                            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+                                PinnedBar(
+                                    pin = pins[channel]?.takeIf { it.item.id !in vm.hiddenPins },
+                                    style = style,
+                                    imageLoader = loader,
+                                    onHide = vm::hidePin,
+                                    onUnpin = vm::unpinMessage,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                SearchHint(
+                                    words = search?.takeIf { !it.shown }?.query?.trim(),
+                                    onReturn = vm::returnToChatSearch,
+                                    onEnd = vm::endChatSearch,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                )
+                            }
                         }
                     }
                 }
@@ -601,6 +611,8 @@ private fun ChatInput(
         onUnbanRequests = vm.sendChannel?.takeIf { it in modChannels && vm.answersUnbanRequests }
             ?.let { channel -> { vm.openUnbanRequests.value = channel } },
         unbanRequests = vm.sendChannel?.let { unbanRequests[it]?.size } ?: 0,
+        // The chat on screen, which for a combined chat is more than the channel the input sends to.
+        onSearch = { vm.activePage.value?.let(vm::openChatSearch); Unit }.takeIf { !inThread },
         buildStripe = settings.buildStripe,
         alwaysCountCharacters = settings.alwaysCountCharacters,
         sendLater = sendLater(vm),
