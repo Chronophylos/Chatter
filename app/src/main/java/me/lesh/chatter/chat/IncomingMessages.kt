@@ -278,10 +278,12 @@ class IncomingMessages(
         val reply = item.reply ?: return item
         val account = accountOf(self)
         if (item.isOwn || reply.parentLogin.equals(self, ignoreCase = true)) {
-            threads.wroteIn(reply.threadId, account)
+            // An answer the user unmentioned leaves the thread unfollowed, so its next replies stay quiet.
+            if (item.isOwn || item.silenced != Silenced.Mention) threads.wroteIn(reply.threadId, account)
             return item
         }
-        return if (threads.replied(reply.threadId, account) && !item.isMention) item.copy(isMention = true) else item
+        val followed = !item.isMention && item.silenced != Silenced.Mention && threads.replied(reply.threadId, account)
+        return if (followed) item.copy(isMention = true) else item
     }
 
     /** False for a Shared Chat message already reported through another channel of the session. */

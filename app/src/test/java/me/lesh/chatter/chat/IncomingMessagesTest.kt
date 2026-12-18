@@ -406,6 +406,54 @@ class IncomingMessagesTest {
     }
 
     @Test
+    fun aRuleThatUnmentionsKeepsTheMessageButNotTheMention() = runTest(dispatcher) {
+        buffers.open("forsen")
+        filters = filters.copy(
+            rules = RuleEngine(listOf(ChatRule(id = "r1", pattern = "chatter.lukas.me", action = RuleAction.Unmention))),
+        )
+        incoming.handle(privmsg("someone", "get it on chatter.lukas.me"))
+        assertEquals(emptyList<Pair<ChatItem, Boolean>>(), mentioned)
+        assertEquals(0, stats.mentions)
+
+        val watcher = launch { buffers.messages("forsen").collect {} }
+        advanceUntilIdle()
+        assertEquals(listOf("get it on chatter.lukas.me"), buffers.messages("forsen").value.map { it.text })
+        watcher.cancel()
+    }
+
+    @Test
+    fun anUnmentionedReplyInAFollowedThreadStaysQuiet() = runTest(dispatcher) {
+        buffers.open("forsen")
+        filters = filters.copy(
+            rules = RuleEngine(listOf(ChatRule(id = "r1", pattern = "nightbot", target = RuleTarget.Author, action = RuleAction.Unmention))),
+        )
+        incoming.handle(reply("someone", to = "lukas", thread = "root", id = "a"))
+        incoming.handle(reply("nightbot", to = "someone", thread = "root", id = "b"))
+        assertEquals(listOf("a"), mentioned.map { it.first.id })
+    }
+
+    @Test
+    fun anUnmentionedAnswerToTheUserLeavesTheThreadUnfollowed() = runTest(dispatcher) {
+        buffers.open("forsen")
+        filters = filters.copy(
+            rules = RuleEngine(listOf(ChatRule(id = "r1", pattern = "nightbot", target = RuleTarget.Author, action = RuleAction.Unmention))),
+        )
+        incoming.handle(reply("nightbot", to = "lukas", thread = "root", id = "a"))
+        incoming.handle(reply("other", to = "nightbot", thread = "root", id = "b"))
+        assertEquals(emptyList<String>(), mentioned.map { it.first.id })
+    }
+
+    @Test
+    fun aSilencedMentionStillReachesTheInbox() = runTest(dispatcher) {
+        buffers.open("forsen")
+        filters = filters.copy(
+            rules = RuleEngine(listOf(ChatRule(id = "r1", pattern = "lukas", action = RuleAction.Silence))),
+        )
+        incoming.handle(privmsg("someone", "hey lukas"))
+        assertEquals(Silenced.Notification, mentioned.single().first.silenced)
+    }
+
+    @Test
     fun answeringInAThreadFollowsIt() = runTest(dispatcher) {
         buffers.open("forsen")
         incoming.sent(own("local-1").copy(reply = ReplyInfo("root", "someone", "someone", "question", threadId = "root")))

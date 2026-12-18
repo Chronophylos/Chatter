@@ -6,8 +6,9 @@ import com.google.re2j.Pattern as Re2Pattern
  * Applies the user's [ChatRule]s to every arriving message.
  *
  * Rules run in the user's order; the first hide wins. Highlights and notifies continue, so one rule
- * can color a message and another make it notify. Patterns are compiled once; a broken regex never
- * matches instead of throwing in the middle of the chat.
+ * can color a message and another make it notify. Silence and unmention are exceptions and win
+ * wherever they stand. Patterns are compiled once; a broken regex never matches instead of
+ * throwing in the middle of the chat.
  *
  * User regexes run over text anyone in chat wrote. A backtracking engine (Android's ICU regex, like
  * java.util.regex) can take minutes on `(a+)+$` with a crafted message and cannot be interrupted,
@@ -23,6 +24,8 @@ class RuleEngine(rules: List<ChatRule> = emptyList()) {
         .filter { it.enabled && it.pattern.isNotBlank() }
         .mapNotNull { rule -> compile(rule)?.let { Compiled(rule, it) } }
 
+    private val hasUnmention = compiled.any { it.rule.action == RuleAction.Unmention }
+
     val isEmpty: Boolean get() = compiled.isEmpty()
 
     /**
@@ -31,18 +34,22 @@ class RuleEngine(rules: List<ChatRule> = emptyList()) {
      */
     fun apply(item: ChatItem): ChatItem? {
         if (compiled.isEmpty() || item.isOwn) return item
-        var result = item
+        // Looked for first: wherever it stands in the list, an unmention beats every notify.
+        val unmentioned = hasUnmention && compiled.any { it.rule.action == RuleAction.Unmention && acts(it, item) }
+        var result = if (unmentioned) item.copy(isMention = false, silenced = Silenced.Mention) else item
         for (c in compiled) {
-            if (!acts(c, item)) continue
+            if (c.rule.action == RuleAction.Unmention || !acts(c, item)) continue
             when (c.rule.action) {
                 RuleAction.Hide -> return null
                 RuleAction.Highlight -> result = result.copy(
                     highlight = c.rule.color ?: result.highlight ?: ChatItem.MENTION_HIGHLIGHT,
                 )
-                RuleAction.Notify -> result = result.copy(
+                RuleAction.Notify -> if (!unmentioned) result = result.copy(
                     isMention = true,
                     highlight = c.rule.color ?: result.highlight,
                 )
+                RuleAction.Silence -> if (result.silenced == null) result = result.copy(silenced = Silenced.Notification)
+                RuleAction.Unmention -> Unit
             }
         }
         return result

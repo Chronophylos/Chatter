@@ -1666,6 +1666,11 @@
     <string name="rule_action_highlight">Hervorheben</string>
     <string name="rule_action_notify">Benachrichtigen</string>
     <string name="rule_action_hide">Ausblenden</string>
+    <string name="rule_action_dont_notify">Nicht benachrichtigen</string>
+    <string name="rule_action_silence">Ohne Benachrichtigung</string>
+    <string name="rule_action_unmention">Keine Erwähnung</string>
+    <string name="rule_keep_mention">Als Erwähnung behalten</string>
+    <string name="rule_keep_mention_hint">Hervorgehoben und im Postfach, nur ohne Benachrichtigung</string>
     <string name="rule_color">Farbe</string>
     <string name="rule_channel">Kanal</string>
     <string name="rule_channel_hint">Leer lassen, damit die Regel in jedem Kanal gilt</string>
@@ -1682,6 +1687,7 @@
     <string name="rule_try_shown">Im Chat: ganz normal angezeigt</string>
     <string name="rule_try_highlighted">Im Chat: hervorgehoben</string>
     <string name="rule_try_notifies">Im Chat: hervorgehoben, und sie zählt als Erwähnung</string>
+    <string name="rule_try_silent">Im Chat: hervorgehoben, und sie zählt als Erwähnung ohne Benachrichtigung</string>
     <string name="rule_try_hidden">Im Chat: ausgeblendet</string>
     <plurals name="rule_try_found">
         <item quantity="one">Findet gerade %d Nachricht in deinen Chats</item>

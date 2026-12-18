@@ -1,0 +1,1 @@
+minor: Keep messages from notifying you with a rule, like a link that has your name in it

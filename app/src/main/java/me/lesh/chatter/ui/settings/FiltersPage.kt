@@ -235,6 +235,8 @@ private fun ruleSummary(rule: ChatRule): String {
             RuleAction.Highlight -> R.string.rule_action_highlight
             RuleAction.Notify -> R.string.rule_action_notify
             RuleAction.Hide -> R.string.rule_action_hide
+            RuleAction.Silence -> R.string.rule_action_silence
+            RuleAction.Unmention -> R.string.rule_action_unmention
         }
     )
     return listOfNotNull(target, action, rule.channel?.let { "#$it" }).joinToString(" · ")

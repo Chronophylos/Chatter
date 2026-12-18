@@ -52,6 +52,7 @@ Keep their words apart.
 | Rule | Regel | | A condition and an action for matching messages or authors in Chatter. |
 | Highlight | Hervorheben | | Make a message stand out. A highlight alone doesn't notify. |
 | Notify | Benachrichtigen | | Treat a rule match as a mention, with the highlight and the inbox entry. |
+| Don't notify | Nicht benachrichtigen | | A rule action: a match is no mention at all, or with "Keep as a mention" / "Als Erwähnung behalten" a mention without the notification. |
 | Hide | Ausblenden | | Keep something out of your view. Others still see it. |
 | Mute | Stummschalten | | Suppress matching content for yourself. A switch that only silences alerts names the notifications. |
 | Block | Blockieren | | Add someone to your Twitch block list. The reverse is "Unblock" / "Blockierung aufheben". |

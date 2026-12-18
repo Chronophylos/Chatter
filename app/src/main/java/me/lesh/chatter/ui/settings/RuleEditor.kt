@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import me.lesh.chatter.R
 import me.lesh.chatter.chat.ChatItem
 import me.lesh.chatter.chat.ChatRule
+import me.lesh.chatter.chat.MentionMatcher
 import me.lesh.chatter.chat.PatternProblem
 import me.lesh.chatter.chat.RuleAction
 import me.lesh.chatter.chat.RuleEngine
@@ -90,13 +91,14 @@ private val RuleSaver = Saver<ChatRule, String>(
  * Edits one rule on a page of its own: what to look for, where, and what to do. A new rule
  * ([rule] null) starts from [ChatRule]'s defaults; an existing one keeps its id. Back leaves
  * without saving. The rule can be tried on a made-up message, among [savedRules], and on
- * [loadedMessages].
+ * [loadedMessages]. A made-up message with what [mentions] finds is a mention, as in the chat.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RuleEditorPage(
     rule: ChatRule?,
     savedRules: List<ChatRule>,
+    mentions: MentionMatcher,
     loadedMessages: suspend () -> List<ChatItem>,
     onSave: (ChatRule) -> Unit,
     onBack: () -> Unit,
@@ -123,7 +125,7 @@ internal fun RuleEditorPage(
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
                 },
                 actions = {
-                    TextButton(onClick = { onSave(draft.copy(pattern = draft.pattern.trim())) }, enabled = canSave) {
+                    TextButton(onClick = { onSave(draft.forSaving()) }, enabled = canSave) {
                         Text(stringResource(R.string.save))
                     }
                 },
@@ -164,20 +166,7 @@ internal fun RuleEditorPage(
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.rule_regex))
-                    Text(
-                        stringResource(R.string.rule_regex_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                SettingsSwitch(checked = draft.regex, onCheckedChange = { draft = draft.copy(regex = it) })
-            }
+            SwitchRow(R.string.rule_regex, R.string.rule_regex_hint, draft.regex) { draft = draft.copy(regex = it) }
 
             Label(R.string.rule_target)
             ChipRow(
@@ -190,19 +179,27 @@ internal fun RuleEditorPage(
                 onSelect = { draft = draft.copy(target = it) },
             )
 
+            // Silence and unmention share a chip; the switch below picks one.
+            val silences = draft.action == RuleAction.Silence || draft.action == RuleAction.Unmention
             Label(R.string.rule_action)
             ChipRow(
                 entries = listOf(
                     RuleAction.Highlight to R.string.rule_action_highlight,
                     RuleAction.Notify to R.string.rule_action_notify,
+                    RuleAction.Unmention to R.string.rule_action_dont_notify,
                     RuleAction.Hide to R.string.rule_action_hide,
                 ),
-                selected = draft.action,
-                onSelect = { draft = draft.copy(action = it) },
+                selected = if (silences) RuleAction.Unmention else draft.action,
+                onSelect = { if (!(silences && it == RuleAction.Unmention)) draft = draft.copy(action = it) },
             )
+            if (silences) {
+                SwitchRow(R.string.rule_keep_mention, R.string.rule_keep_mention_hint, draft.action == RuleAction.Silence) {
+                    draft = draft.copy(action = if (it) RuleAction.Silence else RuleAction.Unmention)
+                }
+            }
 
-            // Hidden messages are never drawn, so no color.
-            if (draft.action != RuleAction.Hide) {
+            // Hidden messages are never drawn, and a silencing rule adds no highlight of its own.
+            if (draft.action == RuleAction.Highlight || draft.action == RuleAction.Notify) {
                 Label(R.string.rule_color)
                 ColorRow(draft.color) { draft = draft.copy(color = it) }
             }
@@ -219,9 +216,33 @@ internal fun RuleEditorPage(
                 ),
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
             )
-            RuleTry(draft, savedRules, loadedMessages)
+            RuleTry(draft, savedRules, mentions, loadedMessages)
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Trimmed, and without a color the action does not draw, so the rule list shows none. */
+private fun ChatRule.forSaving() = copy(
+    pattern = pattern.trim(),
+    color = color.takeIf { action == RuleAction.Highlight || action == RuleAction.Notify },
+)
+
+@Composable
+private fun SwitchRow(title: Int, hint: Int, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(title))
+            Text(
+                stringResource(hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SettingsSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -286,7 +307,12 @@ private fun ColorRow(selected: Int?, onSelect: (Int?) -> Unit) {
  * changed or notified.
  */
 @Composable
-private fun RuleTry(rule: ChatRule, savedRules: List<ChatRule>, loadedMessages: suspend () -> List<ChatItem>) {
+private fun RuleTry(
+    rule: ChatRule,
+    savedRules: List<ChatRule>,
+    mentions: MentionMatcher,
+    loadedMessages: suspend () -> List<ChatItem>,
+) {
     var text by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
     var inRuleChannel by rememberSaveable { mutableStateOf(true) }
@@ -331,8 +357,8 @@ private fun RuleTry(rule: ChatRule, savedRules: List<ChatRule>, loadedMessages: 
     // A channel no rule can be limited to stands for "another channel".
     val channel = if (ruleChannel != null && inRuleChannel) ruleChannel else ""
     if (rule.pattern.isNotBlank() && (text.isNotBlank() || author.isNotBlank())) {
-        val preview = remember(rule, savedRules, channel, author, text) {
-            RulePreview.of(rule, savedRules, channel, author, text)
+        val preview = remember(rule, savedRules, mentions, channel, author, text) {
+            RulePreview.of(rule, savedRules, channel, author, text, mentions)
         }
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -355,6 +381,7 @@ private fun RuleTry(rule: ChatRule, savedRules: List<ChatRule>, loadedMessages: 
                             RuleResult.Shown -> R.string.rule_try_shown
                             RuleResult.Highlighted -> R.string.rule_try_highlighted
                             RuleResult.Notifies -> R.string.rule_try_notifies
+                            RuleResult.Silent -> R.string.rule_try_silent
                             RuleResult.Hidden -> R.string.rule_try_hidden
                         },
                     ),
