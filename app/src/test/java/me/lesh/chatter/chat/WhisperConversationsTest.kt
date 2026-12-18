@@ -1,17 +1,30 @@
 package me.lesh.chatter.chat
 
+import me.lesh.chatter.storage.UnsavedChanges
 import me.lesh.chatter.testing.MemoryStore
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** Received and sent whispers become one conversation per person, like a chat app shows them. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WhisperConversationsTest {
+    @get:Rule
+    val disk = TemporaryFolder()
+
+    private fun inbox(scope: CoroutineScope) = WhisperInboxRepository(
+        WhisperFiles(disk.root, UnsavedChanges()), MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), scope,
+        io = EmptyCoroutineContext,
+    )
+
     private fun received(
         id: String,
         login: String,
@@ -96,7 +109,7 @@ class WhisperConversationsTest {
 
     @Test
     fun aSentWhisperIsKeptForTheAccountThatSentIt() = runTest {
-        val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
+        val inbox = inbox(backgroundScope)
         inbox.add(received("1", "mila", name = "Mila").copy(owner = "me"))
         inbox.addSent(SentWhisper("sent-1", owner = "me", login = "mila", userId = "id-mila", displayName = null, text = "on my way", timestamp = 5))
         runCurrent()
@@ -110,7 +123,7 @@ class WhisperConversationsTest {
 
     @Test
     fun aSentWhisperForAnAccountNoLongerOnThePhoneIsDropped() = runTest {
-        val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
+        val inbox = inbox(backgroundScope)
         inbox.addSent(SentWhisper("sent-1", owner = "gone", login = "mila", userId = "id-mila", displayName = "Mila", text = "hi", timestamp = 5))
         runCurrent()
         assertEquals(emptyList<InboxWhisper>(), inbox.whispers.value)
@@ -118,7 +131,7 @@ class WhisperConversationsTest {
 
     @Test
     fun readingAndDeletingAConversationLeavesTheOthers() = runTest {
-        val inbox = WhisperInboxRepository(MemoryStore(), MutableStateFlow("me"), MutableStateFlow(listOf("me")), backgroundScope)
+        val inbox = inbox(backgroundScope)
         inbox.add(received("2", "bob").copy(owner = "me"))
         inbox.add(received("1", "mila").copy(owner = "me"))
         runCurrent()

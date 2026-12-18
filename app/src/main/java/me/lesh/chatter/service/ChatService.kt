@@ -156,10 +156,11 @@ class ChatService : Service() {
 
     override fun onDestroy() {
         AppLog.i(TAG, "Stopped listening in the background")
-        // Without the service Android may end the process next, and up to ten minutes of statistics
-        // and a minute of mentions are not saved yet.
+        // Without the service Android may end the process next, and up to ten minutes of statistics,
+        // a minute of mentions and a second of whispers are not saved yet.
         container.stats.saveNow()
         container.inbox.saveNow()
+        container.whisperInbox.saveNow()
         // Stopped on purpose: later process ends cost no mentions. A service that could not start
         // was not, so the next restart of the phone tries again.
         if (listening) container.backgroundHealth.setListening(false)

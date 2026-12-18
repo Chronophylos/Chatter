@@ -622,6 +622,8 @@
     <string name="storage_logs_hint">The last 4 days and 5 crashes</string>
     <string name="storage_saved_messages">Saved messages</string>
     <string name="storage_saved_messages_hint">Up to 500 messages and 100 snippets</string>
+    <string name="storage_whispers">Whispers</string>
+    <string name="storage_whispers_hint">Up to 1,000 per person and 5,000 per account</string>
     <string name="storage_app">App</string>
     <string name="storage_app_hint">Chatter itself</string>
     <string name="storage_clear_cache">Clear cache</string>

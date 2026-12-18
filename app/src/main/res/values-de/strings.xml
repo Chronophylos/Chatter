@@ -618,6 +618,8 @@
     <string name="storage_logs_hint">Die letzten 4 Tage und 5 Abstürze</string>
     <string name="storage_saved_messages">Gespeicherte Nachrichten</string>
     <string name="storage_saved_messages_hint">Bis zu 500 Nachrichten und 100 Textbausteine</string>
+    <string name="storage_whispers">Flüsternachrichten</string>
+    <string name="storage_whispers_hint">Bis zu 1.000 pro Person und 5.000 pro Konto</string>
     <string name="storage_app">App</string>
     <string name="storage_app_hint">Chatter selbst</string>
     <string name="storage_clear_cache">Cache leeren</string>

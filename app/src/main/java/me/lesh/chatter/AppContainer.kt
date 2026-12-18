@@ -64,6 +64,7 @@ import me.lesh.chatter.chat.UserPictures
 import me.lesh.chatter.chat.BotCommands
 import me.lesh.chatter.chat.BotListFiles
 import me.lesh.chatter.net.BotApi
+import me.lesh.chatter.chat.WhisperFiles
 import me.lesh.chatter.chat.WhisperInboxRepository
 import me.lesh.chatter.chat.WhisperResult
 import me.lesh.chatter.chat.WhisperSender
@@ -297,7 +298,7 @@ class AppContainer(
     private val activeUserId: StateFlow<String?> =
         auth.state.map { (it as? AuthState.LoggedIn)?.account?.userId }.stateIn(scope, SharingStarted.Eagerly, null)
     val inbox = MentionInboxRepository(inboxStore, activeUserId, scope) { chat.windows.anyVisible.value }
-    val whisperInbox = WhisperInboxRepository(inboxStore, activeUserId, auth.knownUserIds, scope)
+    val whisperInbox = WhisperInboxRepository(WhisperFiles(context.filesDir.resolve("whispers"), unsaved), inboxStore, activeUserId, auth.knownUserIds, scope)
     val sevenTvEditing = SevenTvEditing(
         authStore, sevenTvApi, activeUserId,
         isActive = { it == auth.account?.userId && it !in auth.removed.value },
@@ -362,7 +363,7 @@ class AppContainer(
 
     val storage = StorageUsage(
         context, { diskCache }, http.cache,
-        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges,
+        AllKeptLists(listOf(emoteListFiles, twitchEmoteFiles, twitchBadgeFiles)), botCommands, badges, whisperInbox::size,
     ) {
         sevenTvEvents.startOver(badges::forgetCosmetics)
     }
@@ -618,7 +619,10 @@ class AppContainer(
                 // Someone looking at "Connecting…" should not wait out a long backoff.
                 if (visible) irc.retryNow()
                 // Android may end the process any time after the app leaves the screen.
-                if (!visible) inbox.saveNow()
+                if (!visible) {
+                    inbox.saveNow()
+                    whisperInbox.saveNow()
+                }
                 // The global set comes from Helix, which needs a login.
                 if (visible && auth.account != null) {
                     badges.retryMissing()

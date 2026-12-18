@@ -1,0 +1,1 @@
+patch: Keep up to 1,000 whispers per person, and show the room they take under Settings → Storage
