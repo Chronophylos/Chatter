@@ -144,6 +144,12 @@ import me.lesh.chatter.ui.update.UpdatePage
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import me.lesh.chatter.util.shownVersion
+import me.lesh.chatter.ui.settings.addMentionKeyword
+import me.lesh.chatter.ui.settings.addMuteKeyword
+import me.lesh.chatter.ui.settings.removeMentionKeyword
+import me.lesh.chatter.ui.settings.removeMuteKeyword
+import me.lesh.chatter.ui.settings.messagesToTryRulesOn
+import me.lesh.chatter.ui.settings.saveRule
 
 /** Sections only group the list visually. Every row leads straight to its page. */
 internal enum class SettingsSection(val title: Int? = null) {
@@ -279,7 +285,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     var addFailed by remember { mutableStateOf<String?>(null) }
     var addWithToken by rememberSaveable { mutableStateOf(false) }
     // A login from the website takes over from the token screen.
-    val linkedLogin by vm.linkedLogin.collectAsStateWithLifecycle()
+    val linkedLogin by vm.linkedLogin.state.collectAsStateWithLifecycle()
     LaunchedEffect(linkedLogin != null) { if (linkedLogin != null) addWithToken = false }
     // A page another screen asked for; back from it returns there instead of to its category.
     var openedFor by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
