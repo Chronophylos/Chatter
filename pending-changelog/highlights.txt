@@ -1,5 +1,0 @@
-highlight: Whispers, rebuilt | One conversation per person, with search, emotes and answers from the notification
-highlight: Search the chat | Find loaded messages by text, person or link, and jump right to one
-highlight: Up to 10 images in one message | Each one gets its own link
-highlight: Slow mode at a glance | A ring around the send button counts down the wait
-highlight: Quicker start, smaller app | Recent messages show up sooner, and Chatter takes less room

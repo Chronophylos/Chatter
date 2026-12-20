@@ -1,1 +1,0 @@
-minor: Tap the name atop a whisper conversation to open their user card

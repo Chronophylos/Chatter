@@ -1,1 +1,0 @@
-minor: Open links in whisper conversations with a tap

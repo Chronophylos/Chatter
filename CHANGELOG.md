@@ -3,6 +3,56 @@
 Every release of Chatter, newest first. Written from the entries in `pending-changelog/` by
 `./gradlew releaseVersion`, and shown in the app under Settings → About → Changelog.
 
+## 0.19.0 — 2026-12-20
+- highlight: Quicker start, smaller app | Recent messages show up sooner, and Chatter takes less room
+- highlight: Search the chat | Find loaded messages by text, person or link, and jump right to one
+- highlight: Slow mode at a glance | A ring around the send button counts down the wait
+- highlight: Up to 10 images in one message | Each one gets its own link
+- highlight: Whispers, rebuilt | One conversation per person, with search, emotes and answers from the notification
+- minor: Count down the characters left from the first one, with Character counter under Settings → Typing
+- minor: Count down the characters left in a whisper and keep one too long for Twitch from going out
+- minor: Hold a whisper to select it, then copy it, alone or with others
+- minor: Hold back messages from everyone but mods for a few seconds, from Chat modes in the input menu
+- minor: Keep messages from notifying you with a rule, like a link that has your name in it
+- minor: Keep up to 1,000 recent uploads, 50 unless you pick another number
+- minor: Open links in whisper conversations with a tap
+- minor: Pick emotes and complete emotes and names while writing a whisper
+- minor: Search the loaded messages with filters, from the menu next to the message field, and jump to one it finds
+- minor: Search whispers by name or text and jump right to the whisper you found
+- minor: See the biggest changes of an update first, with all others a tap away
+- minor: Send up to 10 images in one message, each with its own link
+- minor: Show Twitch emotes and global 7TV, BTTV and FFZ emotes in whisper conversations
+- minor: Show a whisper in its conversation while it is sent, and try again or delete one Twitch refused
+- minor: Show slow mode's wait as a ring around the send button that runs out with the seconds
+- minor: Show the icon of a linked site in front of the link, if you turn it on under Settings → Browser
+- minor: Show unread whispers and your answers from the app in a whisper notification, also after Chatter restarts
+- minor: Show whisper notifications as conversations, so a person can be made a priority in Android
+- minor: Show whispers you get and send in the chat too, and turn it off under Settings → Messages
+- minor: Start a whisper from the inbox, with names completed from the chatters you have seen
+- minor: Tap the name atop a whisper conversation to open their user card
+- patch: Bring a new whisper into view in its conversation instead of leaving it behind the input
+- patch: Clearer labels, instructions and errors throughout the app, in English and German
+- patch: Keep a whisper unread and let the phone vibrate while a conversation with someone else is open
+- patch: Keep at most half as many pictures on the phone, and count and clear all of them under Settings → Storage & data
+- patch: Keep emote size under Emotes & badges only, and highlighted words under Filters & highlights only
+- patch: Keep getting held messages, mod activity and unban requests after switching between Wi-Fi and mobile data
+- patch: Keep the inbox tab names and their unread counts on one line on narrow screens
+- patch: Keep the line spacing in messages with an emote, so only the emote's own line gets taller
+- patch: Keep up to 1,000 whispers per person, and show the room they take under Settings → Storage & data
+- patch: Keep whispers with someone in one conversation after they change their name
+- patch: Make Chatter smaller to download and to keep on the phone
+- patch: Open the bug report form without an error page when you still have to log in to GitHub
+- patch: Remove only the notification of the whisper conversation you open, not those of everyone else
+- patch: Restore a backup in full, say first what it leaves out, and finish when you leave the page meanwhile
+- patch: Save a log too long for the bug report form to Downloads, ready to attach to the report
+- patch: Say why a whisper was not sent, e.g. a missing phone number or a person who does not take whispers from you
+- patch: Show each whisper's time inside its bubble, as in a messaging app
+- patch: Show the chat, recent messages, Twitch badges and your emotes sooner after starting the app or opening a channel
+- patch: Show why an answer from a whisper notification was not sent as a note from Chatter, not as your own line
+- patch: Stop a mention or whisper notification from sounding again after you answer from it
+- patch: Stop a sent message from flickering shortly after it shows in the chat
+- patch: Stop a whisper conversation from closing Chatter after two whispers were sent at the same moment
+
 ## 0.18.0 — 2026-12-13
 - minor: Answer unban requests in channels you moderate, with a count on the input's menu
 - minor: Ask each account once whether others may see its 7TV badge and name color, off until it agrees

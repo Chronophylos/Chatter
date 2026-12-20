@@ -1,2 +1,0 @@
-patch: Save a log too long for the bug report form to Downloads, ready to attach to the report
-patch: Open the bug report form without an error page when you still have to log in to GitHub

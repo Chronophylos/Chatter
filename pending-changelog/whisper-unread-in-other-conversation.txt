@@ -1,1 +1,0 @@
-patch: Keep a whisper unread and let the phone vibrate while a conversation with someone else is open

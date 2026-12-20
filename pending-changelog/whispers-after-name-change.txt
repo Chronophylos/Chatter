@@ -1,1 +1,0 @@
-patch: Keep whispers with someone in one conversation after they change their name

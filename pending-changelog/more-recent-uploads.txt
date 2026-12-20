@@ -1,1 +1,0 @@
-minor: Keep up to 1,000 recent uploads, 50 unless you pick another number

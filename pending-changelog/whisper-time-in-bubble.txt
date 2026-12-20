@@ -1,1 +1,0 @@
-patch: Show each whisper's time inside its bubble, as in a messaging app

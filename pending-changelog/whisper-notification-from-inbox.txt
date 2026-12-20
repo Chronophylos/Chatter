@@ -1,2 +1,0 @@
-minor: Show unread whispers and your answers from the app in a whisper notification, also after Chatter restarts
-patch: Show why an answer from a whisper notification was not sent as a note from Chatter, not as your own line

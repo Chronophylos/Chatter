@@ -1,1 +1,0 @@
-patch: Keep getting held messages, mod activity and unban requests after switching between Wi-Fi and mobile data

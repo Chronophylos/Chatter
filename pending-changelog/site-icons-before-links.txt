@@ -1,1 +1,0 @@
-minor: Show the icon of a linked site in front of the link, if you turn it on under Settings → Browser

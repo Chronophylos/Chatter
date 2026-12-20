@@ -1,1 +1,0 @@
-patch: Keep the line spacing in messages with an emote, so only the emote's own line gets taller

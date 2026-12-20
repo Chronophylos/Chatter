@@ -1,1 +1,0 @@
-minor: Show whispers you get and send in the chat too, and turn it off under Settings → Messages
