@@ -1,1 +1,0 @@
-patch: Clearer English labels, instructions and errors throughout the app

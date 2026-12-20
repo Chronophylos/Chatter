@@ -1,0 +1,1 @@
+patch: Show the chat, recent messages, Twitch badges and your emotes sooner after starting the app or opening a channel

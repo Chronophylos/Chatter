@@ -1,1 +1,0 @@
-patch: Clearer German labels, instructions and errors throughout the app

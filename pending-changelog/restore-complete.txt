@@ -1,3 +1,1 @@
-patch: Show what a backup leaves out before restoring it
-patch: Finish restoring a backup when you leave the page meanwhile
-patch: Keep nicknames longer than 50 characters and long lists whole when restoring a backup
+patch: Restore a backup in full, say first what it leaves out, and finish when you leave the page meanwhile
