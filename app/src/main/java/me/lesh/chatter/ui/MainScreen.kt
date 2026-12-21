@@ -18,10 +18,10 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
@@ -33,9 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
@@ -55,7 +56,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -64,6 +64,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.ImageLoader
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import me.lesh.chatter.BuildConfig
 import me.lesh.chatter.R
 import me.lesh.chatter.ai.ModelState
@@ -75,7 +78,6 @@ import me.lesh.chatter.chat.RoomState
 import me.lesh.chatter.chat.SendLimits
 import me.lesh.chatter.irc.ConnectionState
 import me.lesh.chatter.service.ChatService
-import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.settings.TapAction
 import me.lesh.chatter.ui.channels.ChannelPages
 import me.lesh.chatter.ui.channels.ChannelTabBar
@@ -83,13 +85,13 @@ import me.lesh.chatter.ui.channels.ChannelTopBar
 import me.lesh.chatter.ui.chat.ChannelMark
 import me.lesh.chatter.ui.chat.ChatActivity
 import me.lesh.chatter.ui.chat.ChatList
-import me.lesh.chatter.ui.chat.LocalLinkTabShowing
 import me.lesh.chatter.ui.chat.EmoteFrameRate
 import me.lesh.chatter.ui.chat.GuestBar
 import me.lesh.chatter.ui.chat.InputBar
-import me.lesh.chatter.ui.chat.SavedTexts
+import me.lesh.chatter.ui.chat.LocalLinkTabShowing
 import me.lesh.chatter.ui.chat.MessageGesture
 import me.lesh.chatter.ui.chat.PinnedBar
+import me.lesh.chatter.ui.chat.SavedTexts
 import me.lesh.chatter.ui.chat.SendLater
 import me.lesh.chatter.ui.chat.SharedEmotes
 import me.lesh.chatter.ui.chat.noteTouches
@@ -102,9 +104,6 @@ import me.lesh.chatter.ui.pill.PillContent
 import me.lesh.chatter.ui.pill.PillTone
 import me.lesh.chatter.ui.pill.showPill
 import me.lesh.chatter.ui.search.SearchHint
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 
@@ -347,9 +346,9 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                 onAdd = { sheets.showAdd = true },
                 onCombine = sheets::startCombined,
                 onEditGroup = { sheets.combineTarget = it },
-                onRemove = vm::removeChannel,
+                onRemove = vm.channelActions::remove,
                 onRename = { sheets.renameTarget = it },
-                onMove = vm::moveChannel,
+                onMove = vm.channelActions::move,
                 onMenuOpen = vm.channelPages::prepare,
                 onOpenChannel = onOpenChannel,
                 onInbox = onInbox.takeUnless { guest },
@@ -377,9 +376,9 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                 onAdd = { sheets.showAdd = true },
                 onCombine = { sheets.startCombined(null) },
                 onEditGroup = { sheets.combineTarget = it },
-                onRemove = vm::removeChannel,
+                onRemove = vm.channelActions::remove,
                 onRename = { sheets.renameTarget = it },
-                onMove = vm::moveChannel,
+                onMove = vm.channelActions::move,
                 onMenuOpen = vm.channelPages::prepare,
                 onOpenChannel = onOpenChannel,
                 onInbox = onInbox.takeUnless { guest },
@@ -480,7 +479,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                                     if (whisper != null) {
                                         if (gesture != MessageGesture.Hold && settings.messageTap == TapAction.Nothing) return@ChatList
                                         val (login, name) = if (whisper.outgoing) whisper.toLogin to whisper.toDisplayName else item.login.orEmpty() to item.displayName
-                                        vm.openWhisper(login, whisper.partnerUserId, name)
+                                        vm.inbox.openWhisper(login, whisper.partnerUserId, name)
                                         return@ChatList
                                     }
                                     // Messages that cannot be answered or mentioned (a notice, an
@@ -508,7 +507,7 @@ fun MainScreen(vm: MainViewModel, onInbox: () -> Unit, onSettings: () -> Unit, o
                                     style = style,
                                     imageLoader = loader,
                                     onHide = vm::hidePin,
-                                    onUnpin = vm::unpinMessage,
+                                    onUnpin = vm.moderation::unpin,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                                 SearchHint(
@@ -594,7 +593,9 @@ private fun ChatInput(
         onSuggestion = vm.autocomplete::applySuggestion,
         // In the conversation the reply is the point; it closes with the sheet.
         onCancelReply = if (inThread) null else vm::cancelReply,
-        emotePicker = { modifier, settled -> ChannelEmotePicker(vm, vm.sendChannel, modifier, settled) },
+        emotePicker = { modifier, settled ->
+            ChannelEmotePicker(vm.pickerEmotes, vm.sendChannel, modifier, settled, vm.autocomplete::insertEmote, vm.autocomplete::insertEmoji)
+        },
         onSend = vm::send,
         recentlySent = vm::recentlySent,
         onReuseSent = vm::reuseSent,
@@ -625,7 +626,7 @@ private fun ChatInput(
         suggestionsOverChat = true,
         onPickPicture = pictures.pick,
         onTakePhoto = pictures.takePhoto,
-        saved = remember(snippets, savedMessages) { SavedTexts(snippets, savedMessages, onEdit = vm::openSaved) },
+        saved = remember(snippets, savedMessages) { SavedTexts(snippets, savedMessages, onEdit = vm.inbox::openSaved) },
     )
 }
 

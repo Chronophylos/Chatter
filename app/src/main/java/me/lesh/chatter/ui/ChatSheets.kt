@@ -10,10 +10,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
 import me.lesh.chatter.badges.Badge
 import me.lesh.chatter.chat.ChatItem
+import me.lesh.chatter.emotes.Emoji
+import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.ui.channels.AddChannelSheet
 import me.lesh.chatter.ui.channels.CombineChannelsSheet
 import me.lesh.chatter.ui.channels.RenameChannelSheet
@@ -22,9 +25,6 @@ import me.lesh.chatter.ui.chat.ChannelMark
 import me.lesh.chatter.ui.chat.ChatStyle
 import me.lesh.chatter.ui.chat.EmoteCardSheet
 import me.lesh.chatter.ui.chat.EmotePicker
-import androidx.compose.ui.Modifier
-import me.lesh.chatter.emotes.Emoji
-import me.lesh.chatter.emotes.Emote
 import me.lesh.chatter.ui.chat.EmoteTap
 import me.lesh.chatter.ui.chat.HideBadgeSheet
 import me.lesh.chatter.ui.chat.NicknameSheet
@@ -33,7 +33,6 @@ import me.lesh.chatter.ui.chat.ThreadSheet
 import me.lesh.chatter.ui.chat.UserCardSheet
 import me.lesh.chatter.ui.chat.rememberAnswerGestureLabels
 import me.lesh.chatter.ui.chat.withoutAttachments
-import kotlinx.coroutines.launch
 
 /**
  * What the chat screen has open over itself. The chat and its title bar set it; [ChatSheets] draws
@@ -107,13 +106,13 @@ fun ChatSheets(
             style = if (settings.userCardAttachments) style else style.withoutAttachments(),
             imageLoader = loader,
             recentMessages = { vm.recentMessagesOf(item) },
-            profile = { vm.profileOf(item) },
+            profile = { item.login?.let { vm.person.profileOf(it) } },
             blocked = item.login?.lowercase() in blockedLogins,
             note = item.login?.let { notes[it.lowercase()] }.orEmpty(),
             copyFirst = settings.copyFirst,
             buttonsFirst = settings.userCardButtonsFirst,
-            onBlock = vm::setBlocked,
-            onBlockLogin = vm::blockByLogin,
+            onBlock = vm.person::setBlocked,
+            onBlockLogin = vm.person::blockByLogin,
             onNickname = { sheets.nicknameTarget = item },
             onNote = { sheets.noteTarget = item.login },
             onBadgeHidden = { badge, hidden -> if (hidden) vm.hideBadge(badge) else vm.showBadge(badge.kind) },
@@ -121,16 +120,16 @@ fun ChatSheets(
             // Both write into the input, which is gone while the user only reads.
             onReply = if (settings.readOnly) null else ({ vm.startReply(item) }),
             onMention = if (settings.readOnly) null else ({ vm.mention(item) }),
-            onWhisper = { userId -> item.login?.let { vm.openWhisper(it, userId, item.displayName) } },
-            onDelete = { vm.deleteMessage(item) },
-            onPin = { vm.pinMessage(item, it) },
+            onWhisper = { userId -> item.login?.let { vm.inbox.openWhisper(it, userId, item.displayName) } },
+            onDelete = { vm.moderation.delete(item) },
+            onPin = { vm.moderation.pin(item, it) },
             // A guest has no inbox to find it in.
             saved = if (guest) null else remember(savedMessages, item.id) { savedMessages.any { it.id == item.id } },
             onSave = { keep -> if (keep) vm.saveMessage(item) else vm.unsaveMessage(item.id) },
-            onTimeout = { seconds, reason -> vm.timeoutUser(item, seconds, reason) },
-            onBan = { reason -> vm.banUser(item, reason) },
-            onLowTrust = { vm.setLowTrust(item, it) },
-            onLiftPenalty = { vm.liftPenalty(item) },
+            onTimeout = { seconds, reason -> vm.moderation.timeOut(item, seconds, reason) },
+            onBan = { reason -> vm.moderation.ban(item, reason) },
+            onLowTrust = { vm.moderation.setLowTrust(item, it) },
+            onLiftPenalty = { vm.moderation.liftPenalty(item) },
             onDismiss = { sheets.actionItem = null },
         )
     }
@@ -166,7 +165,7 @@ fun ChatSheets(
                 login = login,
                 currentNickname = nicknames[login.lowercase()].orEmpty(),
                 twitchName = target.displayName ?: login,
-                onSave = { vm.setNickname(login, it) },
+                onSave = { vm.person.setNickname(login, it) },
                 onDismiss = { sheets.nicknameTarget = null },
             )
         }
@@ -175,7 +174,7 @@ fun ChatSheets(
         NoteSheet(
             login = login,
             currentNote = notes[login.lowercase()].orEmpty(),
-            onSave = { vm.setNote(login, it) },
+            onSave = { vm.person.setNote(login, it) },
             onDismiss = { sheets.noteTarget = null },
         )
     }
@@ -200,10 +199,10 @@ fun ChatSheets(
     }
     if (sheets.showAdd) {
         AddChannelSheet(
-            search = vm::searchChannels,
-            loadModerated = vm::moderatedChannelsToAdd,
+            search = vm.channelActions::search,
+            loadModerated = vm.channelActions::moderatedToAdd,
             imageLoader = vm.imageLoader,
-            onAdd = vm::addChannel,
+            onAdd = vm.channelActions::add,
             onDismiss = { sheets.showAdd = false },
         )
     }
@@ -217,7 +216,7 @@ fun ChatSheets(
             info = info,
             group = group,
             imageLoader = vm.imageLoader,
-            onSave = { name, members -> vm.saveGroup(group?.key, name, members) },
+            onSave = { name, members -> vm.channelActions.saveGroup(group?.key, name, members) },
             onDismiss = { sheets.combineTarget = null },
             preselected = sheets.combineWith,
         )
@@ -227,37 +226,37 @@ fun ChatSheets(
         RenameChannelSheet(
             login = login,
             currentName = customNames[login].orEmpty(),
-            twitchName = vm.twitchName(login),
-            onRename = { vm.renameChannel(login, it) },
+            twitchName = vm.channelActions.twitchName(login),
+            onRename = { vm.channelActions.rename(login, it) },
             onDismiss = { sheets.renameTarget = null },
         )
     }
 }
 
-/** The emote picker with [channel]'s emotes; picks go into the chat's input unless [onPick] and [onPickEmoji] say otherwise. */
+/** The emote picker with [channel]'s emotes, or with a null channel those a whisper can show. */
 @Composable
 internal fun ChannelEmotePicker(
-    vm: MainViewModel,
+    source: PickerEmotes,
     channel: String?,
     modifier: Modifier,
     settled: () -> Boolean,
-    onPick: (Emote) -> Unit = vm.autocomplete::insertEmote,
-    onPickEmoji: (Emoji) -> Unit = vm.autocomplete::insertEmoji,
+    onPick: (Emote) -> Unit,
+    onPickEmoji: (Emoji) -> Unit,
 ) {
-    val emoteVersion by vm.emoteVersion.collectAsStateWithLifecycle()
-    val emotes = remember(channel, emoteVersion) { vm.inputEmotes.forChannel(channel) }
+    val version by source.version.collectAsStateWithLifecycle()
+    val emotes = remember(channel, version) { source.listed.forChannel(channel) }
     // Otherwise the picker would build its tabs twice: without emoji in the first frame, then with.
-    val emoji by produceState(vm.emojiReady ?: emptyList()) { value = vm.emoji() }
-    val owners = remember(emoteVersion) { vm.emoteOwners() }
+    val emoji by produceState(source.emojiReady().orEmpty()) { value = source.emoji() }
+    val owners = remember(version) { source.owners() }
     EmotePicker(
         emotes = emotes,
         owners = owners,
         emoji = emoji,
-        recent = vm.recentEmotes.collectAsStateWithLifecycle().value,
-        imageLoader = vm.imageLoader,
+        recent = source.recent.collectAsStateWithLifecycle().value,
+        imageLoader = source.imageLoader(),
         onPick = onPick,
         onPickEmoji = onPickEmoji,
-        onReload = { vm.reloadEmotes(channel) },
+        onReload = { source.reload(channel) },
         modifier = modifier,
         settled = settled,
     )

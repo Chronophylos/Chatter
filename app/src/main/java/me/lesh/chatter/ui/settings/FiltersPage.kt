@@ -34,11 +34,7 @@ import me.lesh.chatter.chat.RuleAction
 import me.lesh.chatter.chat.RuleEngine
 import me.lesh.chatter.chat.RuleTarget
 import me.lesh.chatter.settings.Settings
-import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
-import me.lesh.chatter.ui.blockByLogin
-import me.lesh.chatter.ui.searchChannels
-import me.lesh.chatter.ui.unblock
 
 @Composable
 internal fun WordLists(settings: Settings, open: (SettingsSubPage) -> Unit) {
@@ -66,9 +62,9 @@ internal fun WordLists(settings: Settings, open: (SettingsSubPage) -> Unit) {
 
 /** Word lists cover simple matches. Rules can also match a sender or a channel. */
 @Composable
-internal fun FiltersPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
-    val blocked by vm.blockedUsers.collectAsStateWithLifecycle()
-    val rules by vm.rules.collectAsStateWithLifecycle()
+internal fun FiltersPage(settings: Settings, vm: SettingsViewModel, filters: FiltersViewModel, open: (SettingsSubPage) -> Unit) {
+    val blocked by filters.blockedUsers.collectAsStateWithLifecycle()
+    val rules by filters.rules.collectAsStateWithLifecycle()
     WordLists(settings, open)
     RulesAndBlockedUsers(rules.size, blocked.size, open)
     SettingsGroup(R.string.settings_group_mentions) {
@@ -94,7 +90,7 @@ internal fun RulesAndBlockedUsers(ruleCount: Int, blockedCount: Int, open: (Sett
                 supportingContent = {
                     Text(
                         if (blockedCount == 0) stringResource(R.string.settings_blocked_none)
-                        else pluralStringResource(R.plurals.settings_blocked_count, blockedCount, blockedCount)
+                        else pluralStringResource(R.plurals.settings_blocked_count, blockedCount, blockedCount),
                     )
                 },
                 trailingContent = { NavChevron() },
@@ -109,7 +105,7 @@ internal fun RulesAndBlockedUsers(ruleCount: Int, blockedCount: Int, open: (Sett
  * The Twitch block list: everyone here is hidden until unblocked. Unblocking asks for confirmation.
  */
 @Composable
-internal fun BlockedUsersPage(vm: MainViewModel) {
+internal fun BlockedUsersPage(vm: FiltersViewModel) {
     val blocked by vm.blockedUsers.collectAsStateWithLifecycle()
     var unblockTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var showBlock by rememberSaveable { mutableStateOf(false) }
@@ -146,16 +142,16 @@ internal fun BlockedUsersPage(vm: MainViewModel) {
     blocked.firstOrNull { it.userId == unblockTargetId }?.let { user ->
         ConfirmUnblockSheet(
             name = user.displayName.ifEmpty { user.userLogin },
-            onConfirm = { vm.unblock(user) },
+            onConfirm = { vm.person.unblock(user) },
             onDismiss = { unblockTargetId = null },
         )
     }
     if (showBlock) {
         BlockUserSheet(
-            search = vm::searchChannels,
+            search = vm.searchChannels,
             alreadyBlocked = blocked.mapTo(HashSet()) { it.userLogin.lowercase() },
             imageLoader = vm.imageLoader,
-            onBlock = vm::blockByLogin,
+            onBlock = vm.person::blockByLogin,
             onDismiss = { showBlock = false },
         )
     }
@@ -166,7 +162,7 @@ internal fun BlockedUsersPage(vm: MainViewModel) {
  * [edit] opens a rule in the editor, or a new one for null.
  */
 @Composable
-internal fun RulesPage(vm: MainViewModel, edit: (ChatRule?) -> Unit) {
+internal fun RulesPage(vm: FiltersViewModel, edit: (ChatRule?) -> Unit) {
     val rules by vm.rules.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
 
@@ -231,7 +227,7 @@ private fun ruleSummary(rule: ChatRule): String {
             RuleTarget.Message -> R.string.rule_target_message
             RuleTarget.Author -> R.string.rule_target_author
             RuleTarget.Any -> R.string.rule_target_any
-        }
+        },
     )
     val action = stringResource(
         when (rule.action) {
@@ -240,7 +236,7 @@ private fun ruleSummary(rule: ChatRule): String {
             RuleAction.Hide -> R.string.rule_action_hide
             RuleAction.Silence -> R.string.rule_action_silence
             RuleAction.Unmention -> R.string.rule_action_unmention
-        }
+        },
     )
     return listOfNotNull(target, action, rule.channel?.let { "#$it" }).joinToString(" · ")
 }

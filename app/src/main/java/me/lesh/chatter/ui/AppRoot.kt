@@ -46,11 +46,11 @@ fun AppRoot(vm: MainViewModel) {
 
     // Requested from outside (shortcut, whisper notification). The inbox clears it after scrolling
     // to the tab. A guest has no mentions or whispers, so no inbox either.
-    val requestedInbox by vm.requestedInbox.collectAsStateWithLifecycle()
+    val requestedInbox by vm.inbox.requestedTab.collectAsStateWithLifecycle()
     LaunchedEffect(requestedInbox, auth) {
         if (requestedInbox == null) return@LaunchedEffect
         if (auth !is AuthState.LoggedIn) {
-            vm.requestedInbox.value = null
+            vm.inbox.requestedTab.value = null
             return@LaunchedEffect
         }
         showSettings = false
@@ -96,7 +96,7 @@ fun AppRoot(vm: MainViewModel) {
     LaunchedEffect(devLink) {
         val link = devLink ?: return@LaunchedEffect
         vm.closeRecap()
-        vm.closeWhisper()
+        vm.inbox.closeWhisper()
         showSettings = link is DevLink.Settings
         showInbox = false
         channelPage = (link as? DevLink.ChannelPage)?.channel
@@ -106,11 +106,12 @@ fun AppRoot(vm: MainViewModel) {
         vm.chatSearch.end()
         when (link) {
             is DevLink.Chat -> link.channel?.let { vm.requestedChannel.value = it }
-            is DevLink.Inbox -> vm.requestedInbox.value = link.tab
-            is DevLink.Whisper -> vm.openWhisper(link.login, userId = null, displayName = null)
+            is DevLink.Inbox -> vm.inbox.requestedTab.value = link.tab
+            is DevLink.Whisper -> vm.inbox.openWhisper(link.login, userId = null, displayName = null)
             is DevLink.Search -> vm.chatSearch.open(link.page)
             is DevLink.ChannelPage, is DevLink.ModActivity, is DevLink.Chatters,
-            is DevLink.UnbanRequests -> Unit
+            is DevLink.UnbanRequests,
+            -> Unit
             // The settings open on the link's page and clear it then.
             is DevLink.Settings -> return@LaunchedEffect
         }
@@ -143,7 +144,7 @@ fun AppRoot(vm: MainViewModel) {
     }
     when (auth) {
         AuthState.Loading -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        AuthState.LoggedOut -> LoginScreen(vm)
+        AuthState.LoggedOut -> ScreenViewModels { LoginScreen(loginViewModel(), vm.linkedLogin) }
         is AuthState.LoggedIn, AuthState.Guest -> {
             // Blank while unknown, so neither the onboarding nor the chat flashes up for nothing.
             when (vm.onboardingSeen.collectAsStateWithLifecycle().value) {
@@ -152,7 +153,7 @@ fun AppRoot(vm: MainViewModel) {
                     return
                 }
                 false -> {
-                    OnboardingScreen(vm)
+                    ScreenViewModels { OnboardingScreen(vm::tell, onDone = vm::finishOnboarding) }
                     return
                 }
                 true -> Unit
@@ -194,7 +195,7 @@ fun AppRoot(vm: MainViewModel) {
                 vm.openModActivity.value = null
                 vm.openChatters.value = null
                 vm.openUnbanRequests.value = null
-                vm.closeWhisper()
+                vm.inbox.closeWhisper()
             }
             val back: () -> Unit = when (screen) {
                 Screen.Recap -> vm::closeRecap
@@ -235,52 +236,61 @@ fun AppRoot(vm: MainViewModel) {
             ).AnimatedContent(
                 transitionSpec = { slideBetweenScreens(forward = targetState.ordinal > initialState.ordinal) },
             ) { shown ->
-                when (shown) {
-                    Screen.Recap -> RecapScreen(vm, shownRecapYear, onClose = vm::closeRecap)
-                    Screen.Settings -> settingsState.SaveableStateProvider(Screen.Settings) { SettingsScreen(vm, onBack = back) }
-                    Screen.Search -> shownSearch?.let { session ->
-                        settingsState.SaveableStateProvider("search${session.key}") {
-                            ChatSearchScreen(vm, session, onBack = vm.chatSearch::end)
+                ScreenViewModels {
+                    when (shown) {
+                        Screen.Recap -> RecapScreen(vm, shownRecapYear, onClose = vm::closeRecap)
+                        Screen.Settings -> settingsState.SaveableStateProvider(Screen.Settings) { SettingsScreen(vm, onBack = back) }
+                        Screen.Search -> shownSearch?.let { session ->
+                            settingsState.SaveableStateProvider("search${session.key}") {
+                                ChatSearchScreen(vm, session, onBack = vm.chatSearch::end)
+                            }
                         }
-                    }
-                    Screen.Picture -> SendPictureScreen(vm)
-                    Screen.Inbox -> InboxScreen(
-                        vm,
-                        onOpenMention = { mention ->
-                            vm.openMessage(mention.channel, mention.id)
-                            showInbox = false
-                        },
-                        onOpenSaved = { channel, id ->
-                            vm.openMessage(channel, id)
-                            showInbox = false
-                        },
-                        onOpenChannel = { login ->
-                            vm.addChannel(login)
-                            showInbox = false
-                        },
-                        onBack = toChat,
-                    )
-                    Screen.ModActivity -> ModActivityScreen(vm, shownModActivityChannel, onBack = toChat)
-                    Screen.Chatters -> ChattersScreen(vm, shownChattersChannel, onBack = toChat)
-                    Screen.UnbanRequests -> UnbanRequestsScreen(vm, shownUnbanRequestsChannel, onBack = toChat)
-                    Screen.Channel -> channelPage?.let { page ->
-                        ChannelScreen(
-                            vm,
-                            page = page,
-                            onOpenPage = { channelPage = it },
-                            onJump = { posted ->
-                                vm.openMessage(page, posted.messageId)
-                                channelPage = null
+                        Screen.Picture -> SendPictureScreen(vm)
+                        Screen.Inbox -> InboxScreen(
+                            vm.inbox,
+                            vm.whisperDrafts,
+                            messages = vm.messages,
+                            tell = vm::tell,
+                            onOpenMention = { mention ->
+                                vm.openMessage(mention.channel, mention.id)
+                                showInbox = false
                             },
-                            onBack = { channelPage = null },
+                            onOpenSaved = { channel, id ->
+                                vm.openMessage(channel, id)
+                                showInbox = false
+                            },
+                            onOpenChannel = { login ->
+                                vm.channelActions.add(login)
+                                showInbox = false
+                            },
+                            onBack = toChat,
+                        )
+                        Screen.ModActivity -> ModActivityScreen(shownModActivityChannel, onBack = toChat)
+                        Screen.Chatters -> ChattersScreen(
+                            shownChattersChannel,
+                            onMention = { name -> vm.mentionName(shownChattersChannel, name) },
+                            onBack = toChat,
+                        )
+                        Screen.UnbanRequests -> UnbanRequestsScreen(shownUnbanRequestsChannel, onBack = toChat)
+                        Screen.Channel -> channelPage?.let { page ->
+                            ChannelScreen(
+                                vm,
+                                page = page,
+                                onOpenPage = { channelPage = it },
+                                onJump = { posted ->
+                                    vm.openMessage(page, posted.messageId)
+                                    channelPage = null
+                                },
+                                onBack = { channelPage = null },
+                            )
+                        }
+                        Screen.Chat -> MainScreen(
+                            vm,
+                            onInbox = { showInbox = true },
+                            onSettings = { showSettings = true },
+                            onOpenChannel = { channelPage = it },
                         )
                     }
-                    Screen.Chat -> MainScreen(
-                        vm,
-                        onInbox = { showInbox = true },
-                        onSettings = { showSettings = true },
-                        onOpenChannel = { channelPage = it },
-                    )
                 }
             }
             // Shows itself only right after an update to a minor or major version.

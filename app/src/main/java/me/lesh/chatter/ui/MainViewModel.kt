@@ -1,7 +1,6 @@
 package me.lesh.chatter.ui
 
 import android.os.Bundle
-import java.io.IOException
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -11,51 +10,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import me.lesh.chatter.debug.AppLog
-import me.lesh.chatter.AppContainer
-import me.lesh.chatter.BuildConfig
-import me.lesh.chatter.R
-import me.lesh.chatter.upload.Picture
-import me.lesh.chatter.upload.UploadTarget
-import me.lesh.chatter.upload.UploadedPicture
-import me.lesh.chatter.ai.ModelFailure
-import me.lesh.chatter.ai.ModelTrouble
-import me.lesh.chatter.auth.AuthState
-import me.lesh.chatter.badges.Badge
-import me.lesh.chatter.channels.ChannelGroup
-import me.lesh.chatter.channels.RemovedPage
-import me.lesh.chatter.channels.displayName
-import me.lesh.chatter.chat.ChatSearch
-import me.lesh.chatter.chat.SearchHit
-import me.lesh.chatter.chat.WhisperPartner
-import me.lesh.chatter.chat.ChatItem
-import me.lesh.chatter.chat.ChatStatus
-import me.lesh.chatter.chat.GapFilled
-import me.lesh.chatter.chat.ChatRole
-import me.lesh.chatter.chat.ModerationUndo
-import me.lesh.chatter.chat.PinnedMessage
-import me.lesh.chatter.chat.RoomState
-import me.lesh.chatter.chat.SendLimits
-import me.lesh.chatter.chat.ScheduledMessage
-import me.lesh.chatter.chat.SendResult
-import me.lesh.chatter.chat.SlowWait
-import me.lesh.chatter.irc.awaitConnected
-import me.lesh.chatter.crash.DeviceInfo
-import me.lesh.chatter.emotes.Emoji
-import me.lesh.chatter.emotes.EmoteOwner
-import me.lesh.chatter.ui.chat.PlannedTime
-import me.lesh.chatter.net.HelixUser
-import me.lesh.chatter.settings.SettingsRepository
-import me.lesh.chatter.stats.Stats
-import me.lesh.chatter.stats.YearStats
-import me.lesh.chatter.ui.chat.ReadMark
-import me.lesh.chatter.ui.chat.canAnswer
-import me.lesh.chatter.ui.inbox.WhisperTarget
-import me.lesh.chatter.util.AppIcon
-import me.lesh.chatter.util.Autocomplete
-import me.lesh.chatter.util.INBOX_TAB_SAVED
-import me.lesh.chatter.util.INBOX_TAB_WHISPERS
-import me.lesh.chatter.util.runCatchingCancellable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -69,11 +23,49 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
-import me.lesh.chatter.util.shownVersion
+import me.lesh.chatter.AppContainer
+import me.lesh.chatter.R
+import me.lesh.chatter.ai.ModelFailure
+import me.lesh.chatter.ai.ModelTrouble
+import me.lesh.chatter.auth.AuthState
+import me.lesh.chatter.badges.Badge
+import me.lesh.chatter.channels.ChannelGroup
+import me.lesh.chatter.channels.RemovedPage
+import me.lesh.chatter.channels.displayName
+import me.lesh.chatter.chat.ChatItem
+import me.lesh.chatter.chat.ChatRole
+import me.lesh.chatter.chat.ChatSearch
+import me.lesh.chatter.chat.ChatStatus
+import me.lesh.chatter.chat.GapFilled
+import me.lesh.chatter.chat.ModerationUndo
+import me.lesh.chatter.chat.PinnedMessage
+import me.lesh.chatter.chat.RoomState
+import me.lesh.chatter.chat.SavedMessage
+import me.lesh.chatter.chat.ScheduledMessage
+import me.lesh.chatter.chat.SearchHit
+import me.lesh.chatter.chat.SendLimits
+import me.lesh.chatter.chat.SendResult
+import me.lesh.chatter.chat.SlowWait
+import me.lesh.chatter.debug.AppLog
+import me.lesh.chatter.emotes.Emote
+import me.lesh.chatter.irc.awaitConnected
+import me.lesh.chatter.settings.SettingsRepository
+import me.lesh.chatter.stats.YearStats
 import me.lesh.chatter.ui.channels.ChannelPageController
-import me.lesh.chatter.ui.settings.CrashReports
+import me.lesh.chatter.ui.chat.PlannedTime
+import me.lesh.chatter.ui.chat.ReadMark
+import me.lesh.chatter.ui.chat.canAnswer
+import me.lesh.chatter.ui.inbox.InboxNavigation
+import me.lesh.chatter.ui.inbox.WhisperDrafts
 import me.lesh.chatter.ui.pill.PillTone
+import me.lesh.chatter.ui.settings.CrashOffer
+import me.lesh.chatter.upload.Picture
+import me.lesh.chatter.upload.UploadTarget
+import me.lesh.chatter.upload.UploadedPicture
+import me.lesh.chatter.upload.UploaderSetup
+import me.lesh.chatter.util.Autocomplete
+import java.io.IOException
+import java.util.Locale
 
 /**
  * A message for the pill: a string resource and its argument, [fill], which stands out in it.
@@ -107,31 +99,19 @@ class Removal(val name: String, val removed: RemovedPage) : UndoOffer
 class ModerationOffer(val undo: ModerationUndo) : UndoOffer
 
 /**
- * What the screens of one window read and do. Its actions are split by area into files of their
- * own, as extension functions: the setting setters in `ui/settings/SettingSetters.kt`, for example.
+ * What the chat window reads and does, and the requests that move between its screens. The other
+ * screens have view models of their own; see [ScreenViewModels].
  */
 class MainViewModel(
-    /**
-     * Internal for those extension files only. Screens go through the view model's functions, so
-     * that it stays the one place the UI reaches the rest of the app.
-     */
-    internal val c: AppContainer,
+    private val c: AppContainer,
     savedState: SavedStateHandle,
 ) : ViewModel() {
     val authState = c.auth.state
 
-    /**
-     * Whether the last login ended without the user logging out, so the login screen can say why.
-     */
-    val sessionExpired = c.auth.sessionExpired
-
     /** The user's Twitch id, for the supporter claim; GitHub Sponsors does not know it. */
     val ownTwitchId: String? get() = c.auth.account?.userId
     val ownLogin: String get() = c.auth.account?.login.orEmpty()
-    val ownDisplayName: String get() = c.auth.account?.let { it.displayName.ifEmpty { it.login } }.orEmpty()
 
-    /** All logged-in accounts, for the account switcher. */
-    val accounts = c.auth.accounts
     /** Accounts whose login ended on its own; they can be logged in again or removed. */
     val endedLogins = c.auth.ended
     val channels = c.channels.channels
@@ -141,14 +121,12 @@ class MainViewModel(
     val groups = c.channels.groups
     val channelInfo = c.channels.info
     val customNames = c.channels.customNames
-    val mutedChannels = c.channels.mutedChannels
     val hiddenUnread = c.channels.hiddenUnread
     val lastChannel = c.channels.lastChannel
     val unreadMentions = c.chat.unreadMentions
     val unreadMessages = c.chat.unreadMessages
     val channelsWithNews = c.chat.channelsWithNews
     val settings = c.settings.settings
-    val recentEmotes = c.settings.recentEmotes
     val connection = c.irc.state
     val activePage = c.chat.activePage
     val modChannels = c.chat.rooms.moderated
@@ -180,8 +158,29 @@ class MainViewModel(
     /** Who was seen timed out or banned where the user moderates, per channel by lowercase login. */
     val penalizedChatters = c.chat.penalized.penalties
 
-    /** What mods did this session where the user moderates, per channel, newest first. */
-    val modActivity = c.chat.modActivity.entries
+    /** What the user does as a mod from a user card or a pin. */
+    internal val moderation = ChatModeration(
+        scope = viewModelScope,
+        account = { c.auth.account },
+        run = c.chat::runCommand,
+        setStatus = { channel, login, status -> c.chat.setLowTrust(channel, login, status) },
+        offerUndo = { offerUndo(ModerationOffer(it)) },
+        tell = ::tell,
+    )
+
+    /** Lets the message AutoMod holds in [item] into the chat, or denies it. */
+    fun resolveHeld(item: ChatItem, allow: Boolean) {
+        c.chat.resolveHeld(item, allow)
+    }
+
+    /** Keeps the pin of [channel] current while the caller runs it, e.g. while it is on screen. */
+    suspend fun followPin(channel: String) = c.chat.pins.follow(channel)
+
+    /** Whether the login lets Chatter list who is in a chat; older logins do not. */
+    val listsChatters: Boolean get() = c.chat.listsChatters
+
+    /** Whether the login lets Chatter read and answer unban requests; older logins do not. */
+    val answersUnbanRequests: Boolean get() = c.chat.unbanRequests.allowed
 
     /** The channel whose mod activity page is open over the chat; null while none is. */
     val openModActivity = MutableStateFlow<String?>(null)
@@ -207,43 +206,27 @@ class MainViewModel(
     val sharedChats = c.chat.sharedChats.sessions
     /** Name and picture of every Shared Chat partner seen so far, by channel id. */
     val chatPartners = c.chat.sharedChats.partners
-    val emoteVersion = c.emotes.version
-    /** See [me.lesh.chatter.emotes.EmoteRepository.globalVersion]. */
-    val globalEmoteVersion = c.emotes.globalVersion
-    val blockedUsers = c.blocked.blocked
     val blockedLogins = c.blocked.logins
     val nicknames = c.nicknames.nicknames
     val notes = c.notes.notes
     val savedMessages = c.saved.messages
     val snippets = c.saved.snippets
     val hiddenEmotes = c.hiddenEmotes.hidden
-    val hiddenBadges = c.hiddenBadges.hidden
     val hiddenBadgeKinds = c.hiddenBadges.hiddenKinds
     /** Reward titles by reward id, in the user's own channel. */
     val rewardNames = c.chat.rewards.names
-    val rules = c.rules.rules
-    val inboxMentions = c.inbox.mentions
-    val whisperConversations = c.whisperInbox.conversations
 
-    /** Profile pictures of the people in the inbox; see [requestPictures]. */
+    /** Profile pictures by lower-case login; see [requestPictures]. */
     val userPictures = c.userPictures.urls
 
     /** Looks up the pictures of [logins], unless the data saver keeps images off. */
     fun requestPictures(logins: Collection<String>) {
         if (!saveData.value) c.userPictures.request(logins)
     }
-    val mentionUnread = c.inbox.unreadCount
-    val whisperUnread = c.whisperInbox.unreadCount
 
-    /** The inbox button's badge: both tabs together. */
-    val inboxUnread: StateFlow<Int> = combine(mentionUnread, whisperUnread) { m, w -> m + w }
+    /** The inbox button's badge: mentions and whispers together. */
+    val inboxUnread: StateFlow<Int> = combine(c.inbox.unreadCount, c.whisperInbox.unreadCount) { m, w -> m + w }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
-    /**
-     * Computed only while the stats page is open; otherwise counting stays two additions per
-     * message.
-     */
-    val stats: StateFlow<Stats> = c.stats.live()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), c.stats.stats.value)
     val releases = c.changelog.releases
 
     /** The year whose look back is open over everything else; null while none is. */
@@ -260,7 +243,7 @@ class MainViewModel(
         openRecap.value = null
     }
 
-    /** What was counted in [year] so far, straight from the counter rather than [stats]. */
+    /** What was counted in [year] so far, straight from the counter. */
     fun yearStats(year: Int): YearStats = c.stats.stats.value.year(year)
 
     /**
@@ -273,12 +256,6 @@ class MainViewModel(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun hideRecapCard(year: Int) = saveSetting { setRecapHiddenYear(year) }
-
-    /** Null until read, so a mark that is gone does not flash up. */
-    val openedNewCategories: StateFlow<Set<String>?> = c.settings.openedNewCategories
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    fun markNewCategoryOpened(name: String) = saveSetting { addOpenedNewCategory(name) }
 
     /** Every mention as it arrives, for feedback while the chat screen is open. */
     val mentions = c.chat.allMentions
@@ -428,28 +405,26 @@ class MainViewModel(
         if (forDraft == composer.draftShown) composer.tuckedHint = command
     }
 
-    internal val inputEmotes = InputEmotes(settings, emoteVersion, hiddenEmotes) { channel ->
-        c.emotes.available(channel?.let { c.chat.rooms.id(it) })
-    }
-
-    /** The whisper being written in the open conversation; see [WhisperDraft]. */
-    internal val whisperDraft = WhisperDraft()
+    internal val pickerEmotes = c.pickerEmotes()
 
     internal val autocomplete: InputSuggestions = InputSuggestions(
         scope = viewModelScope,
         composer = composer,
         picture = picture,
-        whisper = whisperDraft,
-        settings = settings,
+        words = WordSuggestions(
+            settings = settings,
+            emotesFor = pickerEmotes.listed::forChannel,
+            namesIn = { channel -> channel?.let { c.chat.chatters(it) }.orEmpty() },
+            emoji = pickerEmotes.emoji,
+            rememberEmote = { name -> saveSetting { addRecentEmote(name) } },
+        ),
         botCommands = c.botCommands,
         twitchCommands = c.twitchCommands,
         roleIn = ::roleIn,
-        chatters = c.chat::chatters,
-        emotesFor = inputEmotes::forChannel,
-        whisperNames = c.chat::chattersEverywhere,
-        emoji = c.emoji::all,
-        rememberEmote = { name -> saveSetting { addRecentEmote(name) } },
     )
+
+    /** What the user does to a person from their card or in the settings. */
+    internal val person = c.personActions(viewModelScope, ::tell)
 
     /**
      * True for a bubble's view model. A bubble lives in its notification, so it never clears that
@@ -478,54 +453,44 @@ class MainViewModel(
     /** The search of the chat, opened from the input's menu. */
     internal val chatSearch = ChatSearchController(::openMessage)
 
+    /** What the user does to the channel list, from the chat or the settings. */
+    internal val channelActions = ChannelActions(
+        scope = viewModelScope,
+        channels = c.channels,
+        account = { c.auth.account },
+        notifiedLive = c.liveAlerts::wasNotified,
+        open = { requestedChannel.value = it },
+        endSearch = chatSearch::endFor,
+        offerUndo = ::offerUndo,
+        tell = ::tell,
+    )
+
     /** What [search] finds on [pages] right now; see [me.lesh.chatter.chat.MessageBuffers.search]. */
     suspend fun searchChat(pages: List<String>, search: ChatSearch, nicknames: Map<String, String>): List<SearchHit> =
         c.chat.search(pages, search, nicknames)
 
-    /**
-     * The inbox tab requested from outside (shortcut, whisper notification), or null. Cleared by
-     * the inbox after switching.
-     */
-    val requestedInbox = MutableStateFlow<Int?>(null)
+    internal val inbox = InboxNavigation()
 
-    /** The whisper conversation open in the inbox, or null for its tabs. */
-    val whisperTarget = MutableStateFlow<WhisperTarget?>(null)
-
-    /**
-     * The whisper the open conversation should scroll to and flash, found by the search. Cleared by
-     * the conversation once it scrolled there.
-     */
-    val requestedWhisper = MutableStateFlow<String?>(null)
-
-    /**
-     * Opens the conversation with [login] in the inbox, from a user card, a notification, its row
-     * or a new whisper; [at] is the id of a whisper to scroll to.
-     */
-    fun openWhisper(login: String, userId: String?, displayName: String?, at: String? = null) {
-        whisperTarget.value = WhisperTarget(login.lowercase(), userId, displayName ?: login)
-        requestedWhisper.value = at
-        requestedInbox.value = INBOX_TAB_WHISPERS
-    }
-
-    fun closeWhisper() {
-        whisperTarget.value = null
-        requestedWhisper.value = null
-    }
+    /** Whispers not sent yet; the inbox's own view model is gone whenever another screen covers it. */
+    internal val whisperDrafts = WhisperDrafts()
 
     private val _messages = Channel<UiMessage>(Channel.BUFFERED)
     /** One-off feedback for the snackbar. */
     val messages = _messages.receiveAsFlow()
 
-    /** Shows [message] in the pill. */
+    /**
+     * Shows [message] in the pill of whichever screen is open. The other view models get this too:
+     * what they started may only fail once their own screen is closed.
+     */
     internal suspend fun tell(message: UiMessage) = _messages.send(message)
 
     /** Says that a list takes no more when what was just added found no [room] in it. */
-    internal suspend fun tellIfFull(room: Boolean) {
+    private suspend fun tellIfFull(room: Boolean) {
         if (!room) tell(UiMessage(R.string.list_full))
     }
 
     /** Writes a setting off the main thread; the screen follows through [settings]. */
-    internal fun saveSetting(write: suspend SettingsRepository.() -> Unit) {
+    private fun saveSetting(write: suspend SettingsRepository.() -> Unit) {
         viewModelScope.launch { c.settings.write() }
     }
 
@@ -534,7 +499,7 @@ class MainViewModel(
     /** What was just done and may be taken back, each offered once. */
     val undoOffers = _undoOffers.receiveAsFlow()
 
-    internal suspend fun offerUndo(offer: UndoOffer) = _undoOffers.send(offer)
+    private suspend fun offerUndo(offer: UndoOffer) = _undoOffers.send(offer)
 
     /** Channels whose recent messages just failed to load; the pill says so for a moment. */
     private val historyFailed = MutableStateFlow<Set<String>>(emptySet())
@@ -635,7 +600,8 @@ class MainViewModel(
         combine(c.chat.connectionStatus, c.chat.historyLoading, historyFailed, groups) { connection, loading, failed, groups ->
             statusOf(page, connection, loading, failed, groups)
         }.stateIn(
-            viewModelScope, SharingStarted.WhileSubscribed(),
+            viewModelScope,
+            SharingStarted.WhileSubscribed(),
             statusOf(page, c.chat.connectionStatus.value, c.chat.historyLoading.value, historyFailed.value, groups.value),
         )
 
@@ -696,11 +662,6 @@ class MainViewModel(
         catchUp = null
     }
 
-    /** Asks AICore again; after a system update or once the model has arrived. */
-    fun prepareOnDeviceModel() {
-        c.scope.launch { c.onDeviceModel.prepare() }
-    }
-
     /** The channels a page reads from. */
     private fun channelsOf(page: String): List<String> =
         if (ChannelGroup.isKey(page)) groups.value[page]?.channels.orEmpty() else listOf(page)
@@ -735,16 +696,6 @@ class MainViewModel(
     fun selectSendChannel(channel: String) {
         composer.selectSendChannel(channel)
         autocomplete.refresh()
-    }
-
-    /** Tells the chat whose conversation is open, so their whispers arrive read and without a notification. */
-    fun showingWhisperConversation(partner: WhisperPartner) {
-        c.chat.windows.whisperConversation.value = partner
-    }
-
-    /** [partner]'s conversation is gone from the screen; one opened in its place stays. */
-    fun leftWhisperConversation(partner: WhisperPartner) {
-        c.chat.windows.whisperConversation.compareAndSet(partner, null)
     }
 
     /**
@@ -799,12 +750,6 @@ class MainViewModel(
     private fun roleIn(channel: String): ChatRole =
         if (channel.equals(ownLogin, ignoreCase = true)) ChatRole.Broadcaster else roles.value[channel] ?: ChatRole.Viewer
 
-    /** Every emoji the phone can draw, for the picker. */
-    suspend fun emoji(): List<Emoji> = c.emoji.all()
-
-    /** [emoji] without waiting, once they have been read; null before. */
-    val emojiReady: List<Emoji>? get() = c.emoji.ready
-
     /**
      * Mentions the author of [item], in the channel it was written in on a combined chat. False if
      * there is no name or no input to put it in.
@@ -815,9 +760,6 @@ class MainViewModel(
         mentionName(item.channel, name)
         return true
     }
-
-    /** The channels the Twitch emotes belong to, by channel id; changes with [emoteVersion]. */
-    fun emoteOwners(): Map<String, EmoteOwner> = c.emotes.twitchOwners
 
     /** The user's last three messages where the input sends to, newest first. From memory. */
     suspend fun recentlySent(): List<String> {
@@ -847,22 +789,9 @@ class MainViewModel(
         return c.chat.messagesFrom(item.channel, login)
     }
 
-    /** The Twitch profile of [item]'s author; null if Twitch is unreachable. */
-    suspend fun profileOf(item: ChatItem): HelixUser? = item.login?.let { profileOf(it) }
-
-    /** The Twitch profile of [login]; null if Twitch is unreachable. */
-    suspend fun profileOf(login: String): HelixUser? =
-        runCatchingCancellable { c.helix.users(listOf(login)).firstOrNull() }.getOrNull()
-
     /** Twitch badge image for the user's role in a channel (moderator sword etc.). */
     fun roleBadge(channel: String, role: ChatRole): Badge? =
         role.badgeTag?.let { c.badges.resolve(c.chat.rooms.id(channel), it, userId = null).firstOrNull() }
-
-    // ---- Backup ------------------------------------------------------------------------------
-
-    /** In epoch milliseconds, 0 if there was none; null until read. */
-    val lastBackupAt: StateFlow<Long?> = c.settings.lastBackupAt
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- Inbox ---------------------------------------------------------------------------------
 
@@ -879,11 +808,35 @@ class MainViewModel(
         viewModelScope.launch { c.inbox.markRead(ids) }
     }
 
-    /** Whispers written in a conversation that Twitch has not accepted yet, or refused. */
-    val outgoingWhispers = c.whisperOutbox.whispers
+    // ---- Hidden and saved from the chat ----------------------------------------------------------
 
-    fun openSaved() {
-        requestedInbox.value = INBOX_TAB_SAVED
+    /** Shows [emote] as its name from now on: in [channel] only, or everywhere for null. */
+    fun hideEmote(emote: Emote, channel: String?) {
+        viewModelScope.launch { tellIfFull(c.hiddenEmotes.hide(emote, channel)) }
+    }
+
+    /** Leaves every badge of [badge]'s kind out, in every channel. */
+    fun hideBadge(badge: Badge) {
+        viewModelScope.launch { tellIfFull(c.hiddenBadges.hide(badge)) }
+    }
+
+    /** Shows the kind of badge [kind] names again; see [Badge.kind]. */
+    fun showBadge(kind: String) {
+        viewModelScope.launch { c.hiddenBadges.show(kind) }
+    }
+
+    /** Keeps [item] under Inbox → Saved and says so in the chat. */
+    fun saveMessage(item: ChatItem) {
+        viewModelScope.launch {
+            tell(
+                if (c.saved.save(SavedMessage.of(item))) UiMessage(R.string.saved_message_done, tone = PillTone.Success)
+                else UiMessage(R.string.saved_messages_full),
+            )
+        }
+    }
+
+    fun unsaveMessage(id: String) {
+        viewModelScope.launch { c.saved.remove(id) }
     }
 
     // ---- Writing -------------------------------------------------------------------------------
@@ -970,10 +923,7 @@ class MainViewModel(
 
     // ---- Bug reports -------------------------------------------------------------------------
 
-    internal val crashReports = CrashReports(viewModelScope, c.crashLog, c.earlierExitsRead)
-
-    /** App and device details for bug reports. */
-    val device: DeviceInfo = DeviceInfo.current(shownVersion, BuildConfig.VERSION_CODE)
+    internal val crashOffer = CrashOffer(viewModelScope, c.crashLog, c.earlierExitsRead)
 
     // ---- Login ---------------------------------------------------------------------------------
 
@@ -986,29 +936,44 @@ class MainViewModel(
         revoke = c.auth::discardLinkedToken,
     )
 
+    /** From guest mode back to the login screen. */
+    fun leaveGuest() {
+        viewModelScope.launch { c.auth.leaveGuest() }
+    }
+
+    /** Profiling builds' way past the login: reads [channel] as a guest. */
+    fun readAsGuest(channel: String) {
+        viewModelScope.launch {
+            // The profile journeys need the chat right away, even on a fresh install.
+            c.settings.setOnboardingSeen(true)
+            if (c.auth.account == null) c.auth.continueAsGuest()
+            channelActions.add(channel)
+        }
+    }
+
+    /** Opens the login for an account whose login ended. */
+    fun logInAgain() {
+        requestedLogin.value = true
+    }
+
+    fun markEndedSeen(userId: String) {
+        viewModelScope.launch { c.auth.markEndedSeen(userId) }
+    }
+
     // ---- The rest ------------------------------------------------------------------------------
 
     fun undo(offer: UndoOffer) = when (offer) {
-        is Removal -> undoRemoval(offer)
-        is ModerationOffer -> undoModeration(offer.undo)
-    }
-
-    val appIcon: StateFlow<AppIcon> = c.appIcons.current
-    fun pickAppIcon(icon: AppIcon) {
-        viewModelScope.launch { c.appIcons.pick(icon) }
-    }
-
-    val liveAlerts = c.channels.liveAlerts
-
-    /** Loads the emotes again, those of [channel] and the ones usable everywhere; returns when done. */
-    suspend fun reloadEmotes(channel: String?) {
-        c.chat.reloadEmotes(listOfNotNull(channel)).join()
+        is Removal -> channelActions.undo(offer)
+        is ModerationOffer -> moderation.undo(offer.undo)
     }
 
     /** Reads the battery settings again, e.g. after the user changed them. */
     fun refreshBatteryRestrictions() = c.backgroundHealth.refresh()
 
     fun dismissBackgroundStop() = c.backgroundHealth.dismiss()
+
+    /** The sites pictures can be sent to. */
+    val uploaderSetup: StateFlow<UploaderSetup> = c.uploaders.setup
 
     /** The site [id], or the one from the settings; waits until both are read after a start. */
     internal suspend fun uploaderOrDefault(id: String?): UploadTarget? =
@@ -1030,27 +995,12 @@ class MainViewModel(
         requestedSettingsPage.value = SettingsSubPage.ImageUploader
     }
 
-    suspend fun storageReport() = c.storage.measure()
-
-    suspend fun clearCache() = c.storage.clearCache()
-
-    fun resetStats() {
-        viewModelScope.launch { c.stats.reset() }
-    }
-
     /** The update notes were seen and should not come back. */
     fun markChangelogRead() = c.changelog.markRead()
 
     fun markNotificationIntroSeen() = saveSetting { setNotificationIntroSeen() }
 
     fun finishOnboarding() = saveSetting { setOnboardingSeen(true) }
-
-    /** For the developer page: the onboarding comes up again as on a fresh install. */
-    fun showOnboardingAgain() = saveSetting { setOnboardingSeen(false) }
-
-    suspend fun debugStats() = c.debugStats.snapshot()
-
-    suspend fun collectGarbage() = c.debugStats.collectGarbage()
 
     /** A newer GitHub release, for the GitHub APK; null otherwise. */
     val availableUpdate = c.updates.available

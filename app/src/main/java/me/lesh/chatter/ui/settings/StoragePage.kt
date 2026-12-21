@@ -37,25 +37,24 @@ import me.lesh.chatter.settings.Settings
 import me.lesh.chatter.stats.Stats
 import me.lesh.chatter.stats.Traffic
 import me.lesh.chatter.storage.StorageReport
-import me.lesh.chatter.ui.MainViewModel
 import java.text.NumberFormat
 
 /** What Chatter keeps on the phone and what it downloads; the cache can be cleared here. */
 @Composable
-internal fun StoragePage(settings: Settings, vm: MainViewModel) {
+internal fun StoragePage(settings: Settings, vm: SettingsViewModel, storage: StorageViewModel) {
     val scope = rememberCoroutineScope()
-    val stats by vm.stats.collectAsStateWithLifecycle()
+    val stats by storage.stats.collectAsStateWithLifecycle()
     var report by remember { mutableStateOf<StorageReport?>(null) }
     var clearing by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { report = vm.storageReport() }
+    LaunchedEffect(Unit) { report = storage.measure() }
 
-    val saving by vm.saveData.collectAsStateWithLifecycle()
+    val saving by storage.saveData.collectAsStateWithLifecycle()
     MobileDataGroup(settings.mobileData, saving, vm::setMobileData)
     StorageGroup(report, settings.recentUploadsKept, clearing) {
         clearing = true
         scope.launch {
-            vm.clearCache()
-            report = vm.storageReport()
+            storage.clearCache()
+            report = storage.measure()
             clearing = false
         }
     }
@@ -93,7 +92,8 @@ internal fun StorageGroup(report: StorageReport?, recentUploadsKept: Int, cleari
             SizeRow(
                 R.string.settings_recent_uploads,
                 pluralStringResource(R.plurals.storage_recent_uploads_hint, recentUploadsKept, NumberFormat.getIntegerInstance().format(recentUploadsKept)),
-                report?.recentUploads, total,
+                report?.recentUploads,
+                total,
             )
         }
         item { SizeRow(R.string.storage_app, stringResource(R.string.storage_app_hint), report?.app, total) }
@@ -110,7 +110,9 @@ internal fun DataUsedGroup(today: Traffic, week: Traffic) {
         item {
             SizeRow(
                 R.string.settings_stats_data_background,
-                stringResource(R.string.data_today, fileSize(today.background)), week.background, total,
+                stringResource(R.string.data_today, fileSize(today.background)),
+                week.background,
+                total,
             )
         }
     }

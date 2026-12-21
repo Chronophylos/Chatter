@@ -30,12 +30,11 @@ import androidx.compose.ui.unit.dp
 import me.lesh.chatter.R
 import me.lesh.chatter.chat.ImageLinks
 import me.lesh.chatter.settings.Settings
-import me.lesh.chatter.ui.MainViewModel
 import me.lesh.chatter.ui.SettingsSubPage
 
 /** Images and GIFs in chat, and where uploaded pictures go. */
 @Composable
-internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSubPage) -> Unit) {
+internal fun MediaPage(settings: Settings, vm: SettingsViewModel, uploads: UploadsViewModel, open: (SettingsSubPage) -> Unit) {
     SettingsGroup(R.string.settings_group_show_pictures, note = R.string.settings_media_note) {
         item(R.string.settings_inline_images) {
             SwitchItem(R.string.settings_inline_images, settings.inlineImages, vm::setInlineImages)
@@ -50,7 +49,7 @@ internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSub
                             R.plurals.settings_image_hosts_count,
                             settings.imageHosts.size,
                             settings.imageHosts.size,
-                        )
+                        ),
                     )
                 },
                 trailingContent = { NavChevron() },
@@ -62,7 +61,7 @@ internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSub
             SwitchItem(R.string.settings_show_gifs, settings.showGifs, vm::setShowGifs, R.string.settings_show_gifs_hint)
         }
     }
-    SettingsGroup(R.string.settings_group_send_pictures) { sendingPictures(settings, vm, open) }
+    SettingsGroup(R.string.settings_group_send_pictures) { sendingPictures(settings, vm, uploads, open) }
 }
 
 /**
@@ -70,7 +69,7 @@ internal fun MediaPage(settings: Settings, vm: MainViewModel, open: (SettingsSub
  * list first.
  */
 @Composable
-internal fun ImageHostsPage(hosts: List<String>, vm: MainViewModel) {
+internal fun ImageHostsPage(hosts: List<String>, vm: SettingsViewModel) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
 
