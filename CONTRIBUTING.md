@@ -53,7 +53,7 @@ badges, the app needs a client ID:
 ### Make the change
 
 - Keep a pull request to one thing. Leave out cleanups and reformatting that have nothing to do
-  with it.
+  with it. What `spotlessApply` changes in a file you touched is fine.
 - Follow the [code conventions](AGENTS.md#code-conventions) and
   [how Chatter behaves](AGENTS.md#how-chatter-behaves).
 - Text people read in the app exists in English and German and follows the
@@ -61,10 +61,11 @@ badges, the app needs a client ID:
   say in the pull request that it needs a look.
 - A change users notice needs a file in `pending-changelog/`. Its
   [README](pending-changelog/README.md) shows the format.
-- Run the checks before you open the pull request:
+- Format the files you changed and run the checks before you open the pull request:
 
   ```sh
-  ./gradlew checkChangelog :app:testDebugUnitTest :app:lintRelease
+  ./gradlew spotlessApply
+  ./gradlew checkChangelog detekt :app:testDebugUnitTest :app:lintRelease
   ```
 
 - Try the change in the app, on a phone or an emulator. The pull request says

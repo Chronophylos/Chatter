@@ -40,9 +40,10 @@ touched on it only.
 
 1. **It has a changelog entry** if its commit is a `feat`, `fix` or `perf` (see
    [Changelog entries](#changelog-entries)).
-2. **The checks pass:** `./gradlew checkChangelog :app:testDebugUnitTest :app:lintRelease`. CI fails
-   on a new lint error too. `lintRelease` is the slowest part: between edits run only what the
-   change touches (`:app:testDebugUnitTest --tests '*DevLinkTest'`), and the full set at the end.
+2. **The checks pass:** `./gradlew spotlessApply`, which formats the files you changed, then
+   `./gradlew checkChangelog detekt :app:testDebugUnitTest :app:lintRelease`. CI fails on a new
+   detekt finding or lint error too. `lintRelease` is the slowest part: between edits run only what
+   the change touches (`:app:testDebugUnitTest --tests '*DevLinkTest'`), and the full set at the end.
 3. **You saw it on the phone.** Install it and open the screen it touches with a dev link:
    ```sh
    ./gradlew :app:installDebug && adb shell am start -n me.lesh.chatter.dev/me.lesh.chatter.MainActivity -d chatter-dev://settings/storage
