@@ -33,7 +33,6 @@ import kotlinx.coroutines.yield
 import me.lesh.chatter.R
 import me.lesh.chatter.auth.Account
 import me.lesh.chatter.auth.AuthRepository
-import me.lesh.chatter.auth.AuthState
 import me.lesh.chatter.auth.TwitchScopes
 import me.lesh.chatter.badges.BadgeRepository
 import me.lesh.chatter.channels.BlockedUsersRepository
@@ -351,8 +350,8 @@ class ChatRepository(
         // Only what the filters are made of: another setting or a token refresh must not send every
         // message in memory through them again.
         scope.launch(worker) {
-            combine(auth.state, settings, blocked.logins) { authState, s, blockedLogins ->
-                val account = (authState as? AuthState.LoggedIn)?.account
+            combine(auth.state, settings, blocked.logins) { _, s, blockedLogins ->
+                val account = auth.account
                 FilterWords(account?.login.orEmpty(), account?.userId, s.mentionKeywords, s.muteKeywords, blockedLogins)
             }.distinctUntilChanged().collect { words ->
                 val muted = MuteFilter(words.mute, words.blocked)

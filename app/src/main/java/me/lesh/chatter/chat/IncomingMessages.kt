@@ -277,7 +277,8 @@ class IncomingMessages(
     private fun reportMention(item: ChatItem, watched: Boolean, current: ChatSnapshot) {
         if (!firstSighting(item, current)) return
         stats.countMention(item.login?.let { TalkedTo(it.lowercase(), item.displayName ?: it) })
-        onMention(item, watched, current.owner)
+        // Null once the account was removed while this ran: its inbox is gone.
+        onMention(item, watched, accountOf(current.login))
     }
 
     /**

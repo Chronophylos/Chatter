@@ -71,7 +71,7 @@ class IncomingMessagesTest {
     private val wrote = mutableListOf<Pair<String, String>>()
 
     /** The user ids of the accounts on the phone, by login. */
-    private val accounts = mapOf("lukas" to "1", "second" to "2")
+    private val accounts = mutableMapOf("lukas" to "1", "second" to "2")
 
     /** The active account is the one [self] names. */
     private val threads = FollowedThreads(account = { accounts[self] }) { clock }
@@ -389,6 +389,16 @@ class IncomingMessagesTest {
 
         assertEquals(listOf("a"), mentioned.map { it.first.id })
         assertEquals(listOf("1"), mentionOwners)
+    }
+
+    @Test
+    fun aMentionForAnAccountRemovedDuringProcessingHasNoOwner() = runTest(dispatcher) {
+        buffers.open("forsen")
+        afterSnapshot = { accounts.remove("lukas") }
+        incoming.handle(privmsg("someone", "hey lukas", id = "a"))
+
+        assertEquals(listOf("a"), mentioned.map { it.first.id })
+        assertEquals(listOf(null), mentionOwners)
     }
 
     @Test
