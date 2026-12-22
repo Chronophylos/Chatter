@@ -72,6 +72,12 @@ class ChatRepositoryTest {
     /** The channel ids asked for Twitch's chatter list. */
     private val chatterRequests = mutableListOf<String>()
 
+    /** The channel ids asked for their FFZ room. */
+    private val ffzRoomRequests = mutableListOf<String>()
+
+    /** Whether forsen's history holds a Shared Chat message written in xqc. */
+    private var xqcInHistory = false
+
     private val requests = RightHere()
 
     private val forsenEmotes: (Request) -> Boolean =
@@ -90,10 +96,15 @@ class ChatRepositoryTest {
             if (url.encodedPath == "/helix/chat/chatters") chatterRequests += url.queryParameter("broadcaster_id").orEmpty()
             val forsenBttv = forsenEmotes(chain.request())
             val failing = isHistory && historyFails || forsenBttv && forsenBttvFailures-- > 0
+            val ffzRoomId = url.pathSegments.last().takeIf { url.host == "api.frankerfacez.com" && "room" in url.pathSegments }
+            if (ffzRoomId != null) ffzRoomRequests += ffzRoomId
             val body = when {
+                isHistory && xqcInHistory && url.pathSegments.last() == "forsen" -> """{"messages":["${sharedMessage("h1", XQC_ID)}"]}"""
                 isHistory -> url.pathSegments.last().let { channel ->
                     """{"messages":["@id=old-$channel;tmi-sent-ts=1000;user-id=5 :a!a@a PRIVMSG #$channel :old"]}"""
                 }
+                ffzRoomId != null -> """{"room":{"vip_badge":{"2":"${ffzVipBadge(ffzRoomId)}"}},"sets":{}}"""
+                url.encodedPath == "/helix/chat/badges/global" -> GLOBAL_VIP_BADGE
                 url.encodedPath == "/oauth2/validate" ->
                     """{"login":"mod","user_id":"9","scopes":["moderator:read:chatters"]}"""
                 else -> ""
@@ -158,13 +169,15 @@ class ChatRepositoryTest {
     private val helix = HelixApi(http) { "token" }
     private val thirdParty = ThirdPartyApi(http)
     private val auth: AuthRepository = AuthRepository(MemoryStore(), http).also { it.helix = helix }
-    private val emotes = EmoteRepository(helix, thirdParty)
-    private val badges = BadgeRepository(helix, thirdParty, ChatterApi(http), supporterTitle = { "" }, contributorTitle = { "" })
+    private val emotes: EmoteRepository = EmoteRepository(helix, thirdParty, onFfzRoom = { id, room -> badges.ffzRoom(id, room) })
+    private val badges: BadgeRepository =
+        BadgeRepository(helix, thirdParty, ChatterApi(http), supporterTitle = { "" }, contributorTitle = { "" }, ffzRoomFromEmotes = { true })
     private val blocked = BlockedUsersRepository(helix, scope)
     private val channels = ChannelRepository(
         MemoryStore(
             preferencesOf(
                 stringPreferencesKey("channels") to "forsen,xqc",
+                stringPreferencesKey("channels_muted") to "xqc",
                 stringPreferencesKey("channel_info") to """[{"login":"forsen","id":"$FORSEN_ID"},{"login":"xqc","id":"$XQC_ID"}]""",
             ),
         ),
@@ -350,6 +363,43 @@ class ChatRepositoryTest {
         assertEquals(emptySet<String>(), chat.historyLoading.value)
     }
 
+    /** A VIP's message in forsen's chat, written in [sourceRoomId] while the two share their chat. */
+    private fun sharedMessage(id: String, sourceRoomId: String) =
+        "@badges=;display-name=A;id=$id;room-id=$FORSEN_ID;source-room-id=$sourceRoomId;source-id=s$id;source-badges=vip/1;" +
+            "tmi-sent-ts=1789992000000;user-id=77 :a!a@a.tmi.twitch.tv PRIVMSG #forsen :hello $id"
+
+    private fun receive(line: String) {
+        connection.messages.tryEmit(IrcMessage.parse(line)!!)
+        scope.advanceUntilIdle()
+    }
+
+    private fun ffzVipBadge(channelId: String) = "https://cdn.frankerfacez.com/room-badge/vip/id/$channelId/2"
+
+    @Test
+    fun aPartnerThatIsNotOpenWearsItsOwnFfzBadges() {
+        logInAsMod()
+        scope.launch { badges.loadGlobal() }
+        scope.advanceUntilIdle()
+        receive(sharedMessage("1", PARTNER_ID))
+        assertEquals(ffzVipBadge(PARTNER_ID), badges.resolve(PARTNER_ID, "vip/1", null).single().url)
+        assertEquals(listOf(PARTNER_ID, FORSEN_ID, XQC_ID).sorted(), ffzRoomRequests.sorted())
+    }
+
+    /** Each further message of such a partner describes it again. */
+    @Test
+    fun aPartnerTwitchDoesNotDescribeIsAskedForAtFfzOnce() {
+        logInAsMod()
+        repeat(5) { receive(sharedMessage("$it", PARTNER_ID)) }
+        assertEquals(1, ffzRoomRequests.count { it == PARTNER_ID })
+    }
+
+    @Test
+    fun anOpenPartnerNamedInTheHistoryIsAskedForOnce() {
+        xqcInHistory = true
+        logInAsMod()
+        assertEquals(1, ffzRoomRequests.count { it == XQC_ID })
+    }
+
     @Test
     fun theOldHistoryOfAChannelPutBackDoesNotCutItsNewLoadShort() {
         requests.hold = { isHistory("forsen")(it) || forsenEmotes(it) }
@@ -416,5 +466,13 @@ class ChatRepositoryTest {
     private companion object {
         const val FORSEN_ID = "22484632"
         const val XQC_ID = "71092938"
+
+        /** A Shared Chat partner that is not open. */
+        const val PARTNER_ID = "555"
+
+        const val GLOBAL_VIP_BADGE =
+            """{"data":[{"set_id":"vip","versions":[{"id":"1","title":"VIP",""" +
+                """"image_url_1x":"https://static-cdn.jtvnw.net/badges/v1/vip/1",""" +
+                """"image_url_2x":"https://static-cdn.jtvnw.net/badges/v1/vip/2"}]}]}"""
     }
 }

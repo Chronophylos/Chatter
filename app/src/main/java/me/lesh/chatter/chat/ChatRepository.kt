@@ -1023,11 +1023,12 @@ class ChatRepository(
     private suspend fun describePartners(ids: List<String>) {
         if (ids.isEmpty()) return
         withContext(worker) {
-            val known = rooms.knownIds().toSet()
+            // At start a joined channel may not be in [rooms] yet when another one's history names it.
+            val known = rooms.knownIds().toSet() + joinedChannels.mapNotNull(channelRepo::idOf)
             ids.filter { id ->
                 id !in known &&
                     (buffers.usesBadgeChannel(id) || sharedChats.sessions.value.values.any { id in it })
-            }.forEach { id -> scope.launch(start = CoroutineStart.UNDISPATCHED) { badges.loadChannel(id) } }
+            }.forEach { id -> scope.launch(start = CoroutineStart.UNDISPATCHED) { badges.loadChannel(id, partner = true) } }
         }
         val users = try {
             helix.usersById(ids)
