@@ -356,8 +356,6 @@ class ChatRepository(
             }.distinctUntilChanged().collect { words ->
                 val muted = MuteFilter(words.mute, words.blocked)
                 val current = state
-                val account = words.owner ?: words.login
-                if (current.account != account) incoming.retainAccount(account)
                 state = current.copy(
                     login = words.login,
                     owner = words.owner,
@@ -716,9 +714,7 @@ class ChatRepository(
     fun resync(): Job {
         threads.forgetOtherAccount()
         return scope.launch(worker) {
-            val account = auth.account
-            incoming.retainAccount(state.account)
-            countUnreadFor(account?.userId)
+            countUnreadFor(auth.account?.userId)
             // The previous account's whispers are not the new one's to see or answer.
             buffers.dropWhispers()
             rooms.clear()

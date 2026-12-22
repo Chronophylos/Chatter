@@ -407,7 +407,6 @@ class IncomingMessagesTest {
         buffers.open("xqc")
         val tags = "source-room-id=1;source-id=s1"
         incoming.handle(line("@id=a;room-id=1;$tags :someone!someone@someone.tmi.twitch.tv PRIVMSG #forsen :hey lukas"))
-        incoming.retainAccount("1") // A resync for the same account keeps the deduplication.
         incoming.handle(line("@id=b;room-id=2;$tags :someone!someone@someone.tmi.twitch.tv PRIVMSG #xqc :hey lukas"))
 
         assertEquals(listOf("a"), mentioned.map { it.first.id })
@@ -428,26 +427,7 @@ class IncomingMessagesTest {
     }
 
     @Test
-    fun oneAccountsSharedChatHistoryDoesNotEvictAnotherAccounts() = runTest(dispatcher) {
-        buffers.open("forsen")
-        fun shared(id: String, sharedId: String, login: String) = line(
-            "@id=$id;room-id=1;source-room-id=1;source-id=$sharedId " +
-                ":someone!someone@someone.tmi.twitch.tv PRIVMSG #forsen :hey $login",
-        )
-        incoming.handle(shared("a", "target", "lukas"))
-        switchTo("second")
-        incoming.handle(shared("b", "target", "second"))
-        switchTo("lukas")
-        repeat(800) { incoming.handle(shared("fill-$it", "fill-$it", "lukas")) }
-        switchTo("second")
-        incoming.handle(shared("c", "target", "second"))
-
-        assertEquals(listOf("a", "b"), mentioned.filter { it.first.sharedId == "target" }.map { it.first.id })
-        assertEquals(listOf("1", "2"), mentioned.map { it.first }.zip(mentionOwners).filter { it.first.sharedId == "target" }.map { it.second })
-    }
-
-    @Test
-    fun anAccountSwitchInvalidatesSharedChatMentionsOnResync() = runTest(dispatcher) {
+    fun anAccountSwitchForgetsSharedChatMentions() = runTest(dispatcher) {
         buffers.open("forsen")
         val tags = "source-room-id=1;source-id=s1"
         fun shared(id: String, login: String) = line(
@@ -455,10 +435,8 @@ class IncomingMessagesTest {
         )
         incoming.handle(shared("a", "lukas"))
         switchTo("second")
-        incoming.retainAccount("2")
         incoming.handle(shared("b", "second"))
         switchTo("lukas")
-        incoming.retainAccount("1")
         incoming.handle(shared("c", "lukas"))
 
         assertEquals(listOf("a", "b", "c"), mentioned.map { it.first.id })

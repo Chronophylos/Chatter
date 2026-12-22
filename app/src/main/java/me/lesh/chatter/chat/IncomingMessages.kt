@@ -84,10 +84,14 @@ class IncomingMessages(
     private val whisperCopies = WhisperCopies(now)
 
     /**
-     * Shared ids of recently reported mentions per account. A Shared Chat message arrives in every
-     * channel of the session and would otherwise notify once per open channel.
+     * Shared ids of recently reported mentions. A Shared Chat message arrives in every channel of
+     * the session and would otherwise notify once per open channel.
      */
-    private val mentionedShared = HashMap<String, LinkedHashSet<String>>()
+    private val mentionedShared = LinkedHashSet<String>()
+
+    /** The [ChatSnapshot.account] that [mentionedShared] belongs to. */
+    private var mentionedAccount: String? = null
+
     /**
      * Time of the newest live message per channel, so a reconnect only fetches the gap. In a holder,
      * since a boxed Long per message would be garbage.
@@ -176,11 +180,6 @@ class IncomingMessages(
         // Answers from the previous connection will not come any more.
         unconfirmed.clear()
         mentionedShared.clear()
-    }
-
-    /** Drops another account's Shared Chat mentions when [account] becomes active. */
-    fun retainAccount(account: String) {
-        mentionedShared.keys.retainAll { it == account }
     }
 
     /**
@@ -300,9 +299,12 @@ class IncomingMessages(
     /** False for a Shared Chat message already reported for this account through another channel. */
     private fun firstSighting(item: ChatItem, current: ChatSnapshot): Boolean {
         val shared = item.sharedId ?: return true
-        val seen = mentionedShared.getOrPut(current.account) { LinkedHashSet() }
-        if (!seen.add(shared)) return false
-        if (seen.size > MENTIONS_REMEMBERED) seen.remove(seen.first())
+        if (current.account != mentionedAccount) {
+            mentionedShared.clear()
+            mentionedAccount = current.account
+        }
+        if (!mentionedShared.add(shared)) return false
+        if (mentionedShared.size > MENTIONS_REMEMBERED) mentionedShared.remove(mentionedShared.first())
         return true
     }
 
