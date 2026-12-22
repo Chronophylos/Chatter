@@ -56,7 +56,6 @@ import me.lesh.chatter.util.isWhisperShortcut
 import me.lesh.chatter.util.runCatchingCancellable
 import me.lesh.chatter.util.whisperShortcut
 import me.lesh.chatter.util.whisperShortcutId
-import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -648,7 +647,7 @@ class ChatNotifier(
     /** Opens the conversation with [login]; the data URI keeps each person's intent distinct. */
     private fun openWhispersIntent(login: String): PendingIntent {
         val intent = appLaunchIntent(context, channel = null)
-            .setData(contentUriText("whisper", login).toUri())
+            .setData(contentUri("whisper", login))
             .putExtra(EXTRA_INBOX_TAB, INBOX_TAB_WHISPERS)
             .putExtra(EXTRA_WHISPER_LOGIN, login)
         return PendingIntent.getActivity(
@@ -784,12 +783,6 @@ class ChatNotifier(
         /** The full channel name keeps mention notifications apart even when their hashes collide. */
         internal fun mentionTag(channel: String): String = "mention:$channel"
 
-        /** A data URI identity for a content intent, whose extras Android does not compare. */
-        internal fun contentUriText(kind: String, target: String?, message: String? = null): String =
-            listOf(kind, target, message).joinToString("/", prefix = "chatter://notification/") { part ->
-                if (part == null) "-" else "${part.length}:${URLEncoder.encode(part, "UTF-8")}"
-            }
-
         private const val BUBBLE_HEIGHT_DP = 620
         private const val MAX_SENDER_ICONS = 100
         /** Key of the text typed into the reply action. */
@@ -807,10 +800,16 @@ class ChatNotifier(
         internal fun replyUri(kind: String, target: String): Uri =
             Uri.Builder().scheme("chatter").authority("reply").appendPath(kind).appendPath(target).build()
 
+        /** Makes what a tap opens distinct, for the same reason as [replyUri]. */
+        private fun contentUri(kind: String, target: String?, message: String? = null): Uri =
+            Uri.Builder().scheme("chatter").authority("notification").appendPath(kind)
+                .apply { listOfNotNull(target, message).forEach(::appendPath) }
+                .build()
+
         /** Opens [channel]'s chat, adding it to the list if it is not there; see LiveAlerts. */
         fun openLiveIntent(context: Context, channel: String): PendingIntent {
             val intent = appLaunchIntent(context, null)
-                .setData(contentUriText("live", channel).toUri())
+                .setData(contentUri("live", channel))
                 .putExtra(EXTRA_LIVE_CHANNEL, channel)
             return PendingIntent.getActivity(
                 context,
@@ -823,7 +822,7 @@ class ChatNotifier(
         /** Opens [channel]'s chat, scrolled to [message] if given. */
         fun openChannelIntent(context: Context, channel: String?, message: String? = null): PendingIntent {
             val intent = appLaunchIntent(context, channel)
-                .setData(contentUriText("channel", channel, message).toUri())
+                .setData(contentUri("channel", channel, message))
                 .putExtra(EXTRA_MESSAGE, message)
             return PendingIntent.getActivity(
                 context,
